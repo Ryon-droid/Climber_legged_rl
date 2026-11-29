@@ -11,6 +11,8 @@ def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--config",type=Path,
+        help="Deployment config; defaults to the checkpoint run's saved config.yaml")
     args=parser.parse_args()
     import numpy as np
     import torch
@@ -20,7 +22,7 @@ def main() -> None:
     directory=args.checkpoint.resolve().parent
     if directory.name in ("checkpoints","best"):
         directory=directory.parent
-    config_path=directory/"config.yaml"
+    config_path=args.config.resolve() if args.config else directory/"config.yaml"
     model_path=directory/"robot_experiment.xml"
     config=load_config(config_path)
     policy=PPO.load(str(args.checkpoint),device="cpu").policy
@@ -91,6 +93,23 @@ def main() -> None:
                 {"name":"reset_position_error_in_body_xy","size":2,"scale":5.0,"unit":"m"},
                 {"name":"heading_error_sin_cos_minus_one","size":2,"scale":1.0},
                 {"name":"body_planar_velocity","size":2,"scale":2.0,"unit":"m/s"}])
+        if getattr(env, 'getup_standing_layout', False):
+            # Velocity task with the 36-input getup_standing layout: the 24 base
+            # dims plus the six stationary-feedback dims and the standing branch's
+            # get-up context. Without this block the contract stops at 24 dims.
+            contract['observations_in_order'].extend([
+                {"name":"hold_reference_error_in_body_xy","size":2,"scale":5.0,"unit":"m",
+                 "detail":"R^T(xpos_base - hold_position) xy; zeros while moving, hold error while idle"},
+                {"name":"heading_error_sin_cos_minus_one","size":2,"scale":1.0,
+                 "detail":"[sin(err), cos(err)-1] of wrapped heading error; zeros while moving"},
+                {"name":"body_planar_velocity","size":2,"scale":2.0,"unit":"m/s",
+                 "detail":"chassis-body vx, vy"},
+                {"name":"reserved_zero_leg_reference_offset","size":4,"scale":1.0,
+                 "detail":"constant zeros for the standing velocity task"},
+                {"name":"hip_height_error","size":1,"scale":5.0,"unit":"m",
+                 "detail":"(mean hip body z - target_hip_height) * 5"},
+                {"name":"rise_phase","size":1,"scale":1.0,
+                 "detail":"constant 1.0 for the standing velocity task"}])
         if config.get('getup', {}).get('enabled'):
             contract['observations_in_order'].extend([
                 {"name":"scheduled_leg_reference_minus_standing","size":4,"scale":1.0,"unit":"rad"},
@@ -105,8 +124,43 @@ def main() -> None:
         contract['observation_history'] = dict(frames=history_frames(config),
             frame_dimensions=sum(block['size'] for block in contract['observations_in_order']),
             order='oldest_to_newest', reset_fill='repeat_first_frame',
-            update='once per policy step; append after physics and phase update')
+            update='once per policy step; overwrite dims 18-23 with the latest raw clipped policy action, then append')
+        layout = config['task'].get('wheel_command_layout', 'left_right')
+        contract['wheel_command_layout'] = layout
+        contract['action_mixing'] = {
+            "leg_target": "nominal_leg_q_rad + action[0:4] * leg_action_scale_rad, then joint-limit clip and leg PD",
+            "wheel_left": "action[4] - action[5]" if layout == 'v_yaw' else "action[4]",
+            "wheel_right": "action[4] + action[5]" if layout == 'v_yaw' else "action[5]",
+            "wheel_scale_rad_s": config['control']['wheel_action_scale_rad_s'],
+            "wheel_sign": list(config['control'].get('wheel_action_sign', [1.0, -1.0])),
+            "yaw_sign": ("positive action[5] slows the left wheel and speeds the right, giving positive yaw rate (CCW / left turn)"
+                         if layout == 'v_yaw' else
+                         "positive (left-right) split gives positive yaw rate (CCW / left turn)")}
+        # After export, build the obs action slots from the RAW actor output, then apply
+        # the same mixer below to the executed action.
+        contract['observation_history']['action_slots'] = (
+            "dims 18-21 = a[0:4]; dims 22-23 = " +
+            ("clip([a[4]-a[5], a[4]+a[5]])" if layout == 'v_yaw' else "a[4:6]") +
+            " from the raw policy output")
+        contract['observation_history']['feedforward_in_action_slots'] = False
+        feedforward = config['task'].get('yaw_feedforward', {})
+        contract['yaw_feedforward'] = {
+            "enabled": bool(feedforward.get('enabled', False)),
+            "gain": float(feedforward.get('gain', 0.6)),
+            "speed_attenuation": float(feedforward.get('speed_attenuation', 1.6)),
+            "formula": "action[5] = clip(gain / (1 + speed_attenuation * |command_forward|) * command_yaw, -1, 1)",
+            "applies_when": "wheel_command_layout == v_yaw",
+            "note": ("Applied inside the environment after the actor output, so it is not part of "
+                     "actor_simulation_only.ts and is not reflected in obs dims 22-23. Reproduce it in "
+                     "the controller or the policy will not turn.")}
         contract['robustness'] = config.get('robustness', {})
+        contract['observation_frame'] = ("chassis frame = base xmat @ chassis_axes; "
+            "gravity = R^T [0,0,-1]; angular/linear velocity = R^T body velocity")
+        if getattr(env, 'getup_standing_layout', False):
+            contract['target_hip_height_m'] = float(env.target_hip_height)
+            contract['hold_reference'] = ("hold_position = base world xy and hold_heading = "
+                "atan2(R[1,0], R[0,0]) latched at reset and whenever the command returns to zero; "
+                "dims 24-27 are zero while a nonzero command is tracked")
         if estimates_velocity:
             contract['training_input_dimensions'] = training_observation_dim
             contract['velocity_estimator'] = dict(input_dimensions=observation_dim,
