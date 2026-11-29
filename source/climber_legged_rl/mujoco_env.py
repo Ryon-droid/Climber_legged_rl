@@ -277,6 +277,17 @@ class ClimberMujocoEnv(gym.Env):
         if action.shape != (6,) or not np.isfinite(action).all():
             raise ValueError("Expected six finite policy actions")
         action = np.clip(action, -1, 1)
+        # Structured yaw feed-forward: a warm-started actor never grows a usable
+        # (yaw command -> wheel split) path, so compose the split directly from the
+        # tracked command. Gain attenuates with commanded speed because the wheel
+        # differential has much more turning authority while moving than in place.
+        ff = self.config.get('task', {}).get('yaw_feedforward', {})
+        if self.wheel_command_layout == 'v_yaw' and ff.get('enabled', False):
+            gain = float(ff.get('gain', 0.6))
+            attenuation = float(ff.get('speed_attenuation', 1.6))
+            action = action.copy()
+            action[5] = np.clip(gain / (1.0 + attenuation * abs(float(self.commands[0])))
+                                * float(self.commands[1]), -1., 1.)
         previous = self.action.copy()
         self.action[:] = action
         target_legs = self._leg_targets(action)

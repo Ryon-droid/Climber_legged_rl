@@ -290,6 +290,13 @@ task:
   yaw_tracking_sigma_rad_s: 0.15
   yaw_action_per_rad_s: 0.8
   yaw_action_sigma: 0.30
+  # Structured yaw feed-forward: compose the wheel split directly from the tracked
+  # command instead of relying on the warm-started actor to grow a yaw path.
+  # a5 = gain / (1 + speed_attenuation*|v_cmd|) * yaw_cmd, applied in the env step.
+  yaw_feedforward:
+    enabled: true
+    gain: 0.6
+    speed_attenuation: 1.6
   wheel_command_layout: v_yaw
 training:
   action_std:
