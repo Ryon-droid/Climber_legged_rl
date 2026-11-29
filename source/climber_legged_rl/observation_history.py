@@ -91,7 +91,17 @@ class ObservationHistory(gym.Wrapper):
         if np.any(self.noise):
             frame += self._rng.uniform(-1., 1., self.frame_dim).astype(np.float32) * self.noise
         # The policy remembers the command it issued, including with actuator delay.
-        frame[18:24] = self._last_command
+        # The leg portion (dims 18-21) is the issued command directly. The wheel
+        # portion (dims 22-23) must stay in the historical (left, right) convention
+        # so a warm-started policy keeps its closed-loop feedback: with the v_yaw
+        # layout the policy issues (v, yaw), so derive the applied split exactly as
+        # the inner env mixer does (left = v - yaw, right = v + yaw).
+        frame[18:22] = self._last_command[:4]
+        if getattr(self.env.unwrapped, 'wheel_command_layout', 'left_right') == 'v_yaw':
+            v, yaw = float(self._last_command[4]), float(self._last_command[5])
+            frame[22:24] = np.clip([v - yaw, v + yaw], -1., 1.)
+        else:
+            frame[22:24] = self._last_command[4:6]
         return np.clip(frame, -10., 10.).astype(np.float32)
 
     def reset(self, *, seed=None, options=None):
