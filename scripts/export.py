@@ -33,9 +33,16 @@ def main() -> None:
             super().__init__()
             self.layers=policy.mlp_extractor.policy_net
             self.output=policy.action_net
+            # YawResidualPolicy: a5 = parent a5 + limit * tanh(residual_net(obs)).
+            # Plain policies carry no branch and the forward keeps the old path.
+            self.residual=getattr(policy,'yaw_residual_net',None)
+            self.residual_limit=float(getattr(policy,'yaw_residual_limit',0.0))
 
         def forward(self,obs):
-            return torch.clamp(self.output(self.layers(obs)),-1.0,1.0)
+            mean=self.output(self.layers(obs))
+            if self.residual is not None:
+                mean=torch.cat((mean[:,:5],mean[:,5:6]+self.residual_limit*torch.tanh(self.residual(obs))),dim=1)
+            return torch.clamp(mean,-1.0,1.0)
 
     actor=Actor(policy).eval()
     from climber_legged_rl.velocity_estimation import VelocityEstimatedPolicy
@@ -47,6 +54,9 @@ def main() -> None:
     rng=np.random.default_rng(2026)
     observations=rng.uniform(-10,10,(128,training_observation_dim)).astype(np.float32)
     expected,_=policy.predict(observations,deterministic=True)
+    # The contract declares output_clipped [-1,1]; the traced graph applies the same
+    # clamp, so parity is measured against the clipped deterministic mean.
+    expected=np.clip(expected,-1.0,1.0)
     with torch.no_grad():
         actual=traced(torch.from_numpy(observations[:, :observation_dim].copy())).numpy()
     max_error=float(np.abs(expected-actual).max())
@@ -58,6 +68,7 @@ def main() -> None:
         trajectory_error=0.0
         for _ in range(100):
             expected,_=policy.predict(obs,deterministic=True)
+            expected=np.clip(expected,-1.0,1.0)
             with torch.no_grad():
                 actual=traced(torch.from_numpy(obs[:observation_dim].copy()).reshape(1,observation_dim)).numpy()[0]
             trajectory_error=max(trajectory_error,float(np.abs(expected-actual).max()))
@@ -152,7 +163,24 @@ def main() -> None:
             "applies_when": "wheel_command_layout == v_yaw",
             "note": ("Applied inside the environment after the actor output, so it is not part of "
                      "actor_simulation_only.ts and is not reflected in obs dims 22-23. Reproduce it in "
-                     "the controller or the policy will not turn.")}
+                     "the controller or the policy will not turn."
+                     if feedforward.get('enabled', False) else
+                     "Disabled for this checkpoint: the yaw residual branch emits the wheel split natively. "
+                     "Do NOT add any controller-side yaw feed-forward on top of the actor output.")}
+        if hasattr(policy, 'yaw_residual_net'):
+            dimensions = [int(layer.in_features) for layer in policy.yaw_residual_net
+                          if isinstance(layer, torch.nn.Linear)]
+            contract['yaw_residual_branch'] = dict(
+                hidden_dimensions=dimensions[1:],
+                limit=float(policy.yaw_residual_limit),
+                formula='action[5] = clamp(parent_action[5] + limit * tanh(residual_net(obs)), -1, 1)',
+                note='Baked into actor_simulation_only.ts; the exported graph already contains it')
+        contract['deployment_wheel_command_slew_limit'] = dict(
+            recommended=0.05, validated=[0.04, 0.05], collapse_observed_at=0.02,
+            applies_to='common (mean) component of the two applied wheel commands; differential passes through unfiltered',
+            formula='v_next = v_prev + clip(v_target - v_prev, -limit, limit); L = v_next - d, R = v_next + d',
+            note='Controller-side damping of the 12 Hz wheel-servo limit cycle (the only measured smoother). '
+                 'The actor graph does not contain it; mirror it exactly')
         contract['robustness'] = config.get('robustness', {})
         contract['observation_frame'] = ("chassis frame = base xmat @ chassis_axes; "
             "gravity = R^T [0,0,-1]; angular/linear velocity = R^T body velocity")
