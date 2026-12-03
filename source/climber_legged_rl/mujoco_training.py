@@ -707,7 +707,16 @@ def load_warm_start(checkpoint, vector, settings, device, seed):
     if settings.get('yaw_command_imitation', {}).get('enabled'):
         from .ppo_replay import YawCommandAuxPPO
         algorithm=YawCommandAuxPPO
-    previous = algorithm.load(str(checkpoint), device=device, **overrides)
+    if settings.get('yaw_residual', {}).get('enabled') and algorithm is PPO:
+        # A residual warm start may itself be a trained residual checkpoint whose
+        # extra branch weights plain PPO.load would reject under strict loading.
+        from .yaw_residual import YawResidualPPO as _ResidualAlgo
+        try:
+            previous = _ResidualAlgo.load(str(checkpoint), device=device, **overrides)
+        except RuntimeError:
+            previous = PPO.load(str(checkpoint), device=device, **overrides)
+    else:
+        previous = algorithm.load(str(checkpoint), device=device, **overrides)
     parent_steps = previous.num_timesteps
     old_shape, new_shape = previous.observation_space.shape, vector.observation_space.shape
     if estimator_settings.get('enabled'):
@@ -726,9 +735,17 @@ def load_warm_start(checkpoint, vector, settings, device, seed):
         if old_shape != (36,) or new_shape != (36,) or previous.action_space != vector.action_space:
             raise ValueError('Yaw residual warm start requires unchanged 36-input/six-action spaces')
         residual = settings['yaw_residual']
-        kwargs = dict(previous.policy_kwargs,
-                      yaw_residual_hidden_dims=residual.get('hidden_dims', [32]),
-                      yaw_residual_limit=residual.get('residual_limit', 0.3))
+        if isinstance(previous.policy, YawResidualPolicy):
+            # Warm start from a trained residual checkpoint: the branch weights come
+            # through the state copy below, and the runtime limit must not change.
+            if float(residual.get('residual_limit', 0.3)) != float(previous.policy.yaw_residual_limit):
+                raise ValueError('Yaw residual limit must match the warm start checkpoint: '
+                                 + str(previous.policy.yaw_residual_limit))
+            kwargs = dict(previous.policy_kwargs)
+        else:
+            kwargs = dict(previous.policy_kwargs,
+                          yaw_residual_hidden_dims=residual.get('hidden_dims', [32]),
+                          yaw_residual_limit=residual.get('residual_limit', 0.3))
         model = YawResidualPPO(YawResidualPolicy, vector, device=device, policy_kwargs=kwargs, **overrides)
         copy_parent_policy(previous.policy, model.policy)
         return model, parent_steps, False
@@ -1057,7 +1074,8 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
     if settings.get('yaw_residual', {}).get('enabled'):
         target = model.configure_yaw_imitation(settings['yaw_residual'], config['task'], seed,
                                                restore_optimizer=bool(resume))
-        metadata['yaw_residual'] = dict(settings=settings['yaw_residual'], parent_actor_frozen=True, **target)
+        metadata['yaw_residual'] = dict(settings=settings['yaw_residual'],
+            parent_actor_frozen=not bool(settings['yaw_residual'].get('train_parent_actor', False)), **target)
     if settings.get('velocity_estimator', {}).get('enabled'):
         model.configure_estimator(settings['velocity_estimator'])
         model.configure_gradient_clipping(settings.get('separate_actor_critic_gradient_clipping', False))

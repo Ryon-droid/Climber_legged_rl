@@ -136,6 +136,9 @@ class ClimberMujocoEnv(gym.Env):
         # in the historical (left, right) form so a warm start from a left_right policy
         # sees the same feedback it was trained with.
         self.observed_wheel_actions = np.zeros(2, dtype=np.float64)
+        # Pre-slew applied (left, right) wheel commands, kept for the optional
+        # wheel_action_rate smoothness penalty.
+        self.wheel_commands = np.zeros(2, dtype=np.float64)
         self.commands = np.zeros(2)
         self.steps = 0
         self._total_reward = 0.0
@@ -237,6 +240,7 @@ class ClimberMujocoEnv(gym.Env):
         self.data.qvel[:6] = self.np_random.normal(0, self.config["task"]["reset_velocity_std"], 6)
         self.action[:] = 0.0
         self.observed_wheel_actions[:] = 0.0
+        self.wheel_commands[:] = 0.0
         self.commands[:] = [self.np_random.uniform(*self.config["task"]["command_forward_m_s"]),
                             self.np_random.uniform(*self.config["task"]["command_yaw_rad_s"])]
         self.steps = 0
@@ -307,6 +311,8 @@ class ClimberMujocoEnv(gym.Env):
             wheel_actions = np.clip([action[4] - action[5], action[4] + action[5]], -1., 1.)
         else:
             wheel_actions = action[4:]
+        previous_wheel_commands = self.wheel_commands.copy()
+        self.wheel_commands[:] = wheel_actions
         if self.wheel_command_slew_limit is not None:
             # Limit only the common (forward) component so the differential used for
             # turning stays free; a symmetric wheel limit was measured to erode yaw
@@ -366,6 +372,10 @@ class ClimberMujocoEnv(gym.Env):
             "linear_tracking": np.exp(-((linear[0]-self.commands[0])**2 + linear[1]**2)/0.1) * weights["linear_tracking"],
             "yaw_tracking": np.exp(-(angular[2]-self.commands[1])**2/0.25) * weights["yaw_tracking"],
             "action_rate": -weights["action_rate"] * float(np.mean((action-previous)**2)),
+            # Common-mode only: the 12 Hz jitter is a forward-channel limit cycle, and
+            # penalizing the differential too would tax turn initiation. Same split as
+            # the deployment slew limiter.
+            "wheel_action_rate": -weights.get("wheel_action_rate", 0.) * float((float(np.mean(self.wheel_commands))-float(np.mean(previous_wheel_commands)))**2),
             "normalized_effort": -weights["normalized_effort"] * float(np.mean((torque/self.torque_limits)**2)),
             "joint_speed": -weights["joint_speed"] * float(np.mean(self.data.qvel[self.v_indices]**2)),
         }

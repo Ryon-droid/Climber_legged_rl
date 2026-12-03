@@ -27,7 +27,9 @@ class _Env(gym.Env):
         return obs
 
     def step(self, action):
-        return self._observation(), 0., False, False, {}
+        # An action-dependent reward gives the PPO stage a real gradient so the
+        # train-parent test can observe the actor moving.
+        return self._observation(), float(action[4]), False, False, {}
 
 
 class YawResidualTests(unittest.TestCase):
@@ -117,6 +119,25 @@ class YawResidualTests(unittest.TestCase):
             np.testing.assert_array_equal(actual, expected)
             self.assertTrue(loaded._yaw_aux_optimizer.state)
             self.assertFalse(loaded.policy.action_net.weight.requires_grad)
+
+    def test_train_parent_actor_option_unlocks_ppo(self):
+        settings = dict(self.settings, train_parent_actor=True)
+        self.model.configure_yaw_imitation(settings, self.task, 12)
+        self.assertTrue(self.model.policy.action_net.weight.requires_grad)
+        self.assertTrue(self.model.policy.mlp_extractor.policy_net[0].weight.requires_grad)
+        self.assertFalse(self.model.policy.log_std.requires_grad)
+        self.assertTrue(self.model.policy.yaw_residual_net[-1].weight.requires_grad)
+        # The PPO stage moves the parent actor; the residual branch stays put during
+        # it because train() freezes the branch around PPO updates.
+        before_actor = self.model.policy.action_net.weight.detach().clone()
+        before_residual = {k: v.clone() for k, v in self.model.policy.yaw_residual_net.state_dict().items()}
+        self.model.yaw_imitation_update = lambda observations: dict(loss=0., yaw_rmse=0., anchor_rmse=0.)
+        with tempfile.TemporaryDirectory() as directory:
+            self.model.set_logger(configure(directory, []))
+            self.model.learn(total_timesteps=16)
+        self.assertFalse(torch.equal(before_actor, self.model.policy.action_net.weight.detach()))
+        for key, value in self.model.policy.yaw_residual_net.state_dict().items():
+            torch.testing.assert_close(before_residual[key], value, rtol=0, atol=0)
 
 
 if __name__ == '__main__':

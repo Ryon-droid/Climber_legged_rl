@@ -59,7 +59,17 @@ class YawResidualPPO(YawCommandAuxPPO):
     def configure_yaw_imitation(self, settings, task, seed, restore_optimizer=False):
         result = super().configure_yaw_imitation(settings, task, seed, restore_optimizer)
         if settings.get('enabled', False):
-            self.policy.freeze_parent_actor()
+            if settings.get('train_parent_actor', False):
+                # Smoothness fine-tune: PPO shapes the parent actor through the
+                # environment reward (including the wheel rate penalty) while the
+                # teacher keeps the residual branch anchored. log_std stays frozen
+                # so exploration noise cannot drift.
+                self.policy.mlp_extractor.policy_net.requires_grad_(True)
+                self.policy.action_net.requires_grad_(True)
+                self.policy.log_std.requires_grad_(False)
+                self.policy.yaw_residual_net.requires_grad_(True)
+            else:
+                self.policy.freeze_parent_actor()
         return result
 
     def train(self):
