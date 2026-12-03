@@ -230,13 +230,19 @@ def main() -> None:
     }
     np.savez(
         out / "actor_numpy_weights.npz",
-        **{f"layer_{i}_{kind}": (W if W is not None else np.array(0))
+        **{f"layer_{i}_{kind}_W": (W if W is not None else np.array(0))
            for i, (kind, W, b) in enumerate(weights)},
-        **{f"residual_layer_{i}_{kind}": (W if W is not None else np.array(0))
+        **{f"layer_{i}_{kind}_b": (b if b is not None else np.array(0))
+           for i, (kind, W, b) in enumerate(weights)},
+        **{f"residual_layer_{i}_{kind}_W": (W if W is not None else np.array(0))
+           for i, (kind, W, b) in enumerate(residual_weights)},
+        **{f"residual_layer_{i}_{kind}_b": (b if b is not None else np.array(0))
            for i, (kind, W, b) in enumerate(residual_weights)},
         residual_limit=np.array(residual_limit),
-        structure=json.dumps([(kind, W.shape if W is not None else None) for kind, W, b in weights]),
-        residual_structure=json.dumps([(kind, W.shape if W is not None else None) for kind, W, b in residual_weights]),
+        structure=json.dumps([(kind, W.shape if W is not None else None,
+                               b.shape if b is not None else None) for kind, W, b in weights]),
+        residual_structure=json.dumps([(kind, W.shape if W is not None else None,
+                                        b.shape if b is not None else None) for kind, W, b in residual_weights]),
     )
     (out / "onnx_export_report.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
