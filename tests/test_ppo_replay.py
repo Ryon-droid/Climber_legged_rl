@@ -13,7 +13,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.logger import configure
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'source'))
-from climber_legged_rl.ppo_replay import DemonstrationReplayPPO
+from climber_legged_rl.ppo_replay import DemonstrationReplayPPO, YawCommandAuxPPO, yaw_command_targets
 
 
 class ReplayTests(unittest.TestCase):
@@ -140,3 +140,92 @@ class ReplayTests(unittest.TestCase):
                 self.model.learn(total_timesteps=8)
             self.assertFalse(torch.equal(before, self.model.policy.action_net.weight))
             self.assertEqual(self.model.logger.name_to_value['train/prone_actor_update_accepted'], 1.)
+
+
+class _YawEnv(gym.Env):
+    def __init__(self):
+        self.observation_space = gym.spaces.Box(-10., 10., shape=(36,), dtype=np.float32)
+        self.action_space = gym.spaces.Box(-1., 1., shape=(6,), dtype=np.float32)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        return self._observation(), {}
+
+    def _observation(self):
+        obs = np.zeros(36, dtype=np.float32)
+        obs[7] = .075
+        return obs
+
+    def step(self, action):
+        return self._observation(), 0., False, False, {}
+
+
+class YawCommandAuxTests(unittest.TestCase):
+    def setUp(self):
+        torch.set_num_threads(1)
+        self.env = _YawEnv()
+        self.task = dict(velocity_tracking=True, wheel_command_layout='v_yaw',
+            yaw_feedforward=dict(enabled=False, gain=.6, speed_attenuation=1.6),
+            yaw_bootstrap=dict(enabled=False))
+        self.settings = dict(enabled=True, updates_per_rollout=4, batch_size=16,
+                             learning_rate=1e-3, anchor_weight=1.0)
+        self.model = self._model()
+
+    def _model(self):
+        model = YawCommandAuxPPO('MlpPolicy', self.env, n_steps=8, batch_size=8,
+                                 n_epochs=1, device='cpu', seed=9)
+        model.configure_yaw_imitation(self.settings, self.task, 9)
+        return model
+
+    def tearDown(self):
+        self.env.close()
+
+    def test_command_targets_recover_units_sign_attenuation_and_clip(self):
+        obs = np.zeros((4, 36), dtype=np.float32)
+        obs[:, 6] = [0., .6, -.6, 0.]
+        obs[:, 7] = [.075, .075, -.075, 10.]
+        target = yaw_command_targets(obs, self.task['yaw_feedforward'])
+        np.testing.assert_allclose(target[:3], [.18, .6/1.48*.3, -.6/1.48*.3], rtol=1e-6)
+        self.assertEqual(target[3], 1.)
+
+    def test_auxiliary_update_changes_only_actor_and_learns_teacher(self):
+        rng = np.random.default_rng(4)
+        obs = rng.uniform(-.1, .1, (32, 36)).astype(np.float32)
+        obs[:, 7] = rng.uniform(-.075, .075, 32)
+        before = {k: v.clone() for k, v in self.model.policy.state_dict().items()}
+        initial = self.model.yaw_imitation_update(obs)['yaw_rmse']
+        for _ in range(20):
+            final = self.model.yaw_imitation_update(obs)
+        self.assertLess(final['yaw_rmse'], initial)
+        for key, value in self.model.policy.state_dict().items():
+            if 'value_net' in key or key == 'log_std':
+                torch.testing.assert_close(before[key], value, rtol=0, atol=0)
+        self.assertTrue(any(not torch.equal(before[k], v)
+            for k, v in self.model.policy.state_dict().items() if 'action_net' in k))
+
+    def test_checkpoint_restores_auxiliary_state_and_plain_ppo_playback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.model.set_logger(configure(directory, []))
+            self.model.learn(total_timesteps=16)
+            for key in ('train/yaw_aux_loss', 'train/yaw_a5_rmse', 'train/yaw_anchor_rmse'):
+                self.assertIn(key, self.model.logger.name_to_value)
+            path = Path(directory)/'policy.zip'
+            self.model.save(path)
+            expected, _ = self.model.predict(np.zeros(36, dtype=np.float32), deterministic=True)
+            plain = PPO.load(path, device='cpu')
+            actual, _ = plain.predict(np.zeros(36, dtype=np.float32), deterministic=True)
+            np.testing.assert_array_equal(actual, expected)
+            loaded = YawCommandAuxPPO.load(path, env=self.env, device='cpu')
+            loaded.configure_yaw_imitation(self.settings, self.task, 99, restore_optimizer=True)
+            self.assertTrue(loaded._yaw_aux_optimizer.state)
+            self.assertEqual(loaded._yaw_aux_rng.bit_generator.state,
+                             self.model._yaw_aux_rng.bit_generator.state)
+
+    def test_rejects_external_teacher_and_wrong_observation_layout(self):
+        task = dict(self.task, yaw_feedforward=dict(self.task['yaw_feedforward'], enabled=True))
+        with self.assertRaisesRegex(ValueError, 'enabled=false'):
+            self.model.configure_yaw_imitation(self.settings, task, 9)
+        model = YawCommandAuxPPO('MlpPolicy', gym.make('Pendulum-v1'), n_steps=8,
+                                 batch_size=8, device='cpu')
+        with self.assertRaisesRegex(ValueError, '36-input'):
+            model.configure_yaw_imitation(self.settings, self.task, 9)

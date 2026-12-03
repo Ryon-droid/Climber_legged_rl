@@ -163,3 +163,123 @@ class DemonstrationReplayPPO(PPO):
             self.logger.record('train/prone_actor_update_accepted', float(accepted))
             self.logger.record('train/prone_actor_update_fraction', fraction)
             print('PRONE_ACTOR_UPDATE ' + ('accepted fraction='+str(fraction) if accepted else 'rejected; restored previous successful actor'), flush=True)
+
+
+def yaw_command_targets(observations, feedforward):
+    """Map single-frame velocity observations to the validated differential action."""
+    observations = np.asarray(observations, dtype=np.float32).reshape(-1, 36)
+    gain = float(feedforward.get('gain', 0.6))
+    attenuation = float(feedforward.get('speed_attenuation', 1.6))
+    if not np.isfinite(gain) or gain <= 0 or not np.isfinite(attenuation) or attenuation < 0:
+        raise ValueError('Invalid yaw command teacher gain or speed attenuation')
+    forward = observations[:, 6] / 2.0
+    yaw = observations[:, 7] / 0.25
+    return np.clip(gain / (1.0 + attenuation * np.abs(forward)) * yaw, -1.0, 1.0).astype(np.float32)
+
+
+class YawCommandAuxPPO(PPO):
+    """PPO with an on-policy actor-only yaw command supervision update."""
+
+    def _yaw_actor_parameters(self):
+        return (list(self.policy.mlp_extractor.policy_net.parameters())
+                + list(self.policy.action_net.parameters()))
+
+    def configure_yaw_imitation(self, settings, task, seed, restore_optimizer=False):
+        enabled = settings.get('enabled', False)
+        if type(enabled) is not bool:
+            raise ValueError('Yaw command imitation enabled must be a boolean')
+        self.yaw_imitation_settings = dict(settings)
+        self._yaw_aux_optimizer = None
+        if not enabled:
+            return None
+        if self.observation_space.shape != (36,) or self.action_space.shape != (6,):
+            raise ValueError('Yaw command imitation requires one 36-input frame and six actions')
+        if not task.get('velocity_tracking') or task.get('wheel_command_layout') != 'v_yaw':
+            raise ValueError('Yaw command imitation requires the v_yaw velocity task')
+        feedforward = task.get('yaw_feedforward', {})
+        if feedforward.get('enabled', False):
+            raise ValueError('Yaw command imitation training requires yaw_feedforward.enabled=false')
+        if task.get('yaw_bootstrap', {}).get('enabled', False):
+            raise ValueError('Yaw command imitation training requires yaw_bootstrap.enabled=false')
+        for key in ('updates_per_rollout', 'batch_size'):
+            if type(settings.get(key)) is not int or settings[key] < 1:
+                raise ValueError('Invalid yaw command imitation setting: ' + key)
+        for key, allow_zero in (('learning_rate', False), ('anchor_weight', True)):
+            value = float(settings[key])
+            if not np.isfinite(value) or value < 0 or (not allow_zero and value == 0):
+                raise ValueError('Invalid yaw command imitation setting: ' + key)
+        self._yaw_aux_gain = float(feedforward.get('gain', 0.6))
+        self._yaw_aux_attenuation = float(feedforward.get('speed_attenuation', 1.6))
+        # Validate the shared teacher formula before starting a run.
+        yaw_command_targets(np.zeros((1, 36), dtype=np.float32), feedforward)
+        self._yaw_aux_parameters = self._yaw_actor_parameters()
+        self._yaw_aux_optimizer = torch.optim.Adam(self._yaw_aux_parameters, lr=settings['learning_rate'])
+        self._yaw_aux_rng = np.random.default_rng(seed)
+        if restore_optimizer and hasattr(self, 'yaw_imitation_state'):
+            state = self.yaw_imitation_state
+            self._yaw_aux_optimizer.load_state_dict(state['optimizer'])
+            self._yaw_aux_rng.bit_generator.state = state['rng']
+        return dict(gain=self._yaw_aux_gain, speed_attenuation=self._yaw_aux_attenuation,
+                    target='clip(gain/(1+speed_attenuation*abs(obs[6]/2))*(obs[7]/0.25),-1,1)')
+
+    def yaw_imitation_update(self, observations):
+        if self._yaw_aux_optimizer is None:
+            raise RuntimeError('Configure yaw command imitation before learning')
+        observations = np.asarray(observations, dtype=np.float32)
+        targets = yaw_command_targets(observations, dict(gain=self._yaw_aux_gain,
+            speed_attenuation=self._yaw_aux_attenuation))
+        x = torch.as_tensor(observations.reshape(-1, 36), device=self.device)
+        y = torch.as_tensor(targets, device=self.device)
+        with torch.no_grad():
+            anchor = self.policy.get_distribution(x).distribution.mean.detach()
+        settings = self.yaw_imitation_settings
+        losses, yaw_errors, anchor_errors = [], [], []
+        for _ in range(settings['updates_per_rollout']):
+            indices = self._yaw_aux_rng.integers(0, len(x), size=settings['batch_size'])
+            mean = self.policy.get_distribution(x[indices]).distribution.mean
+            yaw_error = (mean[:, 5] - y[indices]).square()
+            anchor_error = (mean[:, :5] - anchor[indices, :5]).square().mean(dim=1)
+            loss = yaw_error.mean() + float(settings['anchor_weight']) * anchor_error.mean()
+            self._yaw_aux_optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self._yaw_aux_parameters, self.max_grad_norm)
+            self._yaw_aux_optimizer.step()
+            losses.append(float(loss.detach()))
+            yaw_errors.append(float(yaw_error.mean().detach()))
+            anchor_errors.append(float(anchor_error.mean().detach()))
+        return dict(loss=float(np.mean(losses)), yaw_rmse=float(np.sqrt(np.mean(yaw_errors))),
+                    anchor_rmse=float(np.sqrt(np.mean(anchor_errors))))
+
+    def train(self):
+        enabled = getattr(self, 'yaw_imitation_settings', {}).get('enabled', False)
+        if enabled and self._yaw_aux_optimizer is None:
+            raise RuntimeError('Configure yaw command imitation before resuming training')
+        super().train()
+        if enabled:
+            metrics = self.yaw_imitation_update(self.rollout_buffer.observations)
+            self.logger.record('train/yaw_aux_loss', metrics['loss'])
+            self.logger.record('train/yaw_a5_rmse', metrics['yaw_rmse'])
+            self.logger.record('train/yaw_anchor_rmse', metrics['anchor_rmse'])
+            self.logger.record('train/yaw_aux_updates', self.yaw_imitation_settings['updates_per_rollout'])
+
+    def _excluded_save_params(self):
+        return super()._excluded_save_params() + [
+            '_yaw_aux_optimizer', '_yaw_aux_parameters', '_yaw_aux_rng',
+            '_yaw_aux_gain', '_yaw_aux_attenuation']
+
+    def save(self, path, exclude=None, include=None):
+        def cpu(value):
+            if isinstance(value, torch.Tensor):
+                return value.detach().cpu()
+            if isinstance(value, dict):
+                return {k: cpu(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [cpu(v) for v in value]
+            if isinstance(value, tuple):
+                return tuple(cpu(v) for v in value)
+            return value
+        if getattr(self, '_yaw_aux_optimizer', None) is not None:
+            self.yaw_imitation_state = dict(
+                optimizer=cpu(self._yaw_aux_optimizer.state_dict()),
+                rng=self._yaw_aux_rng.bit_generator.state)
+        return super().save(path, exclude=exclude, include=include)

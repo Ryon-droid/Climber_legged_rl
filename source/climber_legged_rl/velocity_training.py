@@ -27,7 +27,11 @@ def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=420
     horizon=horizon_seconds or config['task']['episode_seconds']
     if episodes<1 or not 10<=horizon<=120:
         raise ValueError('Velocity evaluation needs positive episodes and horizon 10..120 seconds')
-    policy=PPO.load(checkpoint,device='cpu') if checkpoint else None
+    if checkpoint and config['training'].get('yaw_residual', {}).get('enabled'):
+        from .yaw_residual import YawResidualPPO
+        policy=YawResidualPPO.load(checkpoint,device='cpu')
+    else:
+        policy=PPO.load(checkpoint,device='cpu') if checkpoint else None
     env=make_mujoco_env(model_path,config_path)
     rng=np.random.default_rng(seed)
     cases=command_cases(config)

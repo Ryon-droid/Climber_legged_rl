@@ -704,6 +704,9 @@ def load_warm_start(checkpoint, vector, settings, device, seed):
             raise ValueError('Velocity estimation cannot use single-frame demonstration replay')
         from .ppo_replay import DemonstrationReplayPPO
         algorithm=DemonstrationReplayPPO
+    if settings.get('yaw_command_imitation', {}).get('enabled'):
+        from .ppo_replay import YawCommandAuxPPO
+        algorithm=YawCommandAuxPPO
     previous = algorithm.load(str(checkpoint), device=device, **overrides)
     parent_steps = previous.num_timesteps
     old_shape, new_shape = previous.observation_space.shape, vector.observation_space.shape
@@ -718,6 +721,17 @@ def load_warm_start(checkpoint, vector, settings, device, seed):
             model = algorithm(VelocityEstimatedPolicy, vector, device=device, policy_kwargs=kwargs, **overrides)
             copy_estimation_parent(previous.policy, model.policy)
             return model, parent_steps, True
+    if settings.get('yaw_residual', {}).get('enabled'):
+        from .yaw_residual import YawResidualPPO, YawResidualPolicy, copy_parent_policy
+        if old_shape != (36,) or new_shape != (36,) or previous.action_space != vector.action_space:
+            raise ValueError('Yaw residual warm start requires unchanged 36-input/six-action spaces')
+        residual = settings['yaw_residual']
+        kwargs = dict(previous.policy_kwargs,
+                      yaw_residual_hidden_dims=residual.get('hidden_dims', [32]),
+                      yaw_residual_limit=residual.get('residual_limit', 0.3))
+        model = YawResidualPPO(YawResidualPolicy, vector, device=device, policy_kwargs=kwargs, **overrides)
+        copy_parent_policy(previous.policy, model.policy)
+        return model, parent_steps, False
     if settings.get('history_standing_actor', False) and not estimator_settings.get('enabled'):
         from .history_policy import HistoryStandingPolicy, copy_history_parent
         if settings.get('phase_split_standing_actor', False):
@@ -805,6 +819,18 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
     if resume and warm_start:
         raise ValueError('Choose either --resume or --warm-start')
     settings=config["training"]
+    if settings.get('yaw_command_imitation', {}).get('enabled'):
+        if settings.get('velocity_estimator', {}).get('enabled'):
+            raise ValueError('Yaw command imitation cannot be combined with velocity estimation')
+        if settings.get('demonstration_replay', {}).get('enabled'):
+            raise ValueError('Yaw command imitation cannot be combined with demonstration replay')
+    if settings.get('yaw_residual', {}).get('enabled'):
+        if not warm_start and not resume:
+            raise ValueError('Yaw residual training requires a parent warm start or a residual resume')
+        if settings.get('velocity_estimator', {}).get('enabled') or settings.get('demonstration_replay', {}).get('enabled'):
+            raise ValueError('Yaw residual training cannot use velocity estimation or demonstration replay')
+        if settings.get('yaw_command_imitation', {}).get('enabled'):
+            raise ValueError('Choose yaw residual training or shared-trunk yaw command imitation')
     total_steps=int(settings["total_timesteps"] if total_steps is None else total_steps)
     num_envs=int(settings["num_envs"] if num_envs is None else num_envs)
     physics_backend = config['experiment'].get('physics_backend', 'mujoco')
@@ -914,6 +940,12 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
         if settings.get('velocity_estimator', {}).get('enabled'):
             from .velocity_estimation import VelocityEstimationPPO
             algorithm = VelocityEstimationPPO
+        if settings.get('yaw_command_imitation', {}).get('enabled'):
+            from .ppo_replay import YawCommandAuxPPO
+            algorithm = YawCommandAuxPPO
+        if settings.get('yaw_residual', {}).get('enabled'):
+            from .yaw_residual import YawResidualPPO
+            algorithm = YawResidualPPO
         model=algorithm.load(str(resume),env=vector,device=device)
         metadata["resume_checkpoint"]=str(resume)
         metadata["resume_timesteps"]=model.num_timesteps
@@ -1003,7 +1035,11 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
         model.set_random_seed(seed)
         (run_dir/'metadata.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8')
     else:
-        model=PPO("MlpPolicy",vector,device=device,seed=seed,n_steps=settings["n_steps"],
+        algorithm = PPO
+        if settings.get('yaw_command_imitation', {}).get('enabled'):
+            from .ppo_replay import YawCommandAuxPPO
+            algorithm = YawCommandAuxPPO
+        model=algorithm("MlpPolicy",vector,device=device,seed=seed,n_steps=settings["n_steps"],
                   batch_size=min(settings["batch_size"],settings["n_steps"]*num_envs),
                   n_epochs=settings["n_epochs"],learning_rate=settings["learning_rate"],gamma=settings["gamma"],
                   gae_lambda=settings["gae_lambda"],clip_range=settings["clip_range"],ent_coef=settings["ent_coef"],
@@ -1014,6 +1050,14 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
             with torch.no_grad():
                 model.policy.log_std.copy_(torch.as_tensor(np.log(motor_std),device=model.device,dtype=model.policy.log_std.dtype))
     metadata['effective_vf_coef']=model.vf_coef
+    if settings.get('yaw_command_imitation', {}).get('enabled'):
+        target = model.configure_yaw_imitation(settings['yaw_command_imitation'], config['task'], seed,
+                                               restore_optimizer=bool(resume))
+        metadata['yaw_command_imitation'] = dict(settings=settings['yaw_command_imitation'], **target)
+    if settings.get('yaw_residual', {}).get('enabled'):
+        target = model.configure_yaw_imitation(settings['yaw_residual'], config['task'], seed,
+                                               restore_optimizer=bool(resume))
+        metadata['yaw_residual'] = dict(settings=settings['yaw_residual'], parent_actor_frozen=True, **target)
     if settings.get('velocity_estimator', {}).get('enabled'):
         model.configure_estimator(settings['velocity_estimator'])
         model.configure_gradient_clipping(settings.get('separate_actor_critic_gradient_clipping', False))
