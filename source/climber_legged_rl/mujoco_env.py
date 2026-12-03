@@ -63,6 +63,15 @@ class ClimberMujocoEnv(gym.Env):
         self.wheel_command_layout = self.config.get('task', {}).get('wheel_command_layout', 'left_right')
         if self.wheel_command_layout not in ('left_right', 'v_yaw'):
             raise ValueError('Unknown wheel command layout: ' + str(self.wheel_command_layout))
+        # Optional slew-rate limit on the applied (left, right) wheel commands. A 100 Hz
+        # discrete wheel servo oscillates near 12 Hz, so bounding the command change per
+        # step damps that limit cycle. Deployment must mirror this exact limiter.
+        slew_limit = self.control.get('wheel_command_slew_limit')
+        if slew_limit is not None:
+            slew_limit = float(slew_limit)
+            if not np.isfinite(slew_limit) or slew_limit <= 0:
+                raise ValueError('wheel_command_slew_limit must be finite and positive')
+        self.wheel_command_slew_limit = slew_limit
         names = self.control["leg_joints"] + self.control["wheel_joints"]
         if self.model.nu != 6 or any(self.model.actuator(i).trnid[0] != self.model.joint(n).id for i, n in enumerate(names)):
             raise ValueError("Model motor ordering must match four leg joints and two wheels")
@@ -298,6 +307,19 @@ class ClimberMujocoEnv(gym.Env):
             wheel_actions = np.clip([action[4] - action[5], action[4] + action[5]], -1., 1.)
         else:
             wheel_actions = action[4:]
+        if self.wheel_command_slew_limit is not None:
+            # Limit only the common (forward) component so the differential used for
+            # turning stays free; a symmetric wheel limit was measured to erode yaw
+            # tracking and, with the evaluation action delay, could destabilize.
+            previous_wheels = self.observed_wheel_actions.copy()
+            common = float(np.mean(wheel_actions))
+            previous_common = float(np.mean(previous_wheels))
+            limited_common = previous_common + float(np.clip(
+                common - previous_common, -self.wheel_command_slew_limit,
+                self.wheel_command_slew_limit))
+            differential = 0.5 * float(wheel_actions[1] - wheel_actions[0])
+            wheel_actions = np.clip([limited_common - differential,
+                                     limited_common + differential], -1., 1.)
         self.observed_wheel_actions[:] = wheel_actions
         target_wheels = wheel_actions * self.control["wheel_action_scale_rad_s"] * self.wheel_action_sign
         if self.push.enabled:
