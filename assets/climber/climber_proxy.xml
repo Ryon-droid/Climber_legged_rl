@@ -1,0 +1,69 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="climber_proxy_2r">
+  <compiler angle="radian" autolimits="true" balanceinertia="false" boundinertia="0" />
+  <option gravity="0 0 -9.81" timestep="0.001" integrator="implicitfast" iterations="100" solver="Newton" jacobian="dense" />
+  <asset>
+    <mesh name="coll_base" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/base_collision.stl" />
+    <mesh name="vis_left_link1" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/left_link1.stl" />
+    <mesh name="vis_left_link2" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/left_link2.stl" />
+    <mesh name="vis_left_link_3" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/left_link_3.stl" />
+    <mesh name="coll_left_link_3" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/left_link_3_collision.stl" />
+    <mesh name="vis_right_link1" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/right_link1.stl" />
+    <mesh name="vis_right_link2" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/right_link2.stl" />
+    <mesh name="vis_right_link_3" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/right_link_3.stl" />
+    <mesh name="coll_right_link_3" file="/home/lsx/wheel_leg/Climber_legged_rl/assets/climber/urdf_meshes/right_link_3_collision.stl" />
+  </asset>
+  <worldbody>
+    <geom name="ground" type="plane" size="10 10 0.1" contype="1" conaffinity="2" condim="3" friction=".8 .005 .0001" rgba="0.55 0.6 0.65 1" />
+    <light name="sun" pos="0 0 3" dir="0 0 -1" directional="true" />
+    <body name="base" pos="0 0 0.154558029254" quat="-2.05326242605e-11 -0.557107899089 3.06064856226e-11 0.830440117512">
+      <freejoint name="floating_base" />
+      <inertial pos="-0.025734018 -0.016158064 0.018928793" quat="0.58756011589 -0.370518820378 -0.420216231497 0.583872616884" mass="12.7" diaginertia="0.097285537 0.13578557 0.20619444" />
+      <geom name="base_visual" type="mesh" mesh="coll_base" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+      <geom name="base_collision" type="mesh" mesh="coll_base" group="0" contype="0" conaffinity="0" condim="3" friction="0.8 0.005 0.0001" />
+      <body name="left_link1" pos="-0.046928958 -0.13050423 0.039617917" quat="0.70710679066 -0.707106771713 0 0">
+        <inertial pos="0.0434794610066 -0.0524811871112 -0.0382043007995" quat="0.896611753645 -0.0293678980863 0.0262085816564 -0.441064621157" mass="0.351274450718" diaginertia="0.000193997554158 0.00292489180365 0.00300876070771" />
+        <geom name="left_link1_visual" type="mesh" mesh="vis_left_link1" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+        <joint name="left_link1_joint" type="hinge" pos="0 0 0" axis="0 0 1" limited="true" range="-1.57 1.57" armature="0.004" damping="0.1" />
+        <body name="left_link2" pos="0.13155133 -0.16368948 -0.0395" quat="1 0 0 0">
+          <inertial pos="-0.0312457505407 0.109549708616 -0.0153719908573" quat="0.79350676699 -0.0106155347823 0.020305737753 -0.60812991883" mass="0.982874520276" diaginertia="0.000745931033333 0.00269522870109 0.00326862655762" />
+          <geom name="left_link2_visual" type="mesh" mesh="vis_left_link2" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+          <joint name="left_link2_joint" type="hinge" pos="0 0 0" axis="0 0 1" limited="true" range="-2.5 2.5" armature="0.0062" damping="0.2" />
+          <body name="left_link 3" pos="-0.051225064 0.24469571 -0.04705" quat="2.320489651e-08 -1 -0 0">
+            <inertial pos="3.8167314e-05 6.8318166e-05 -0.0088219581" quat="0.742358429776 0.0487173790895 -0.119864910845 -0.657391041819" mass="0.54" diaginertia="0.00020082751 0.00020301583 0.00022258424" />
+            <geom name="left_link 3_visual" type="mesh" mesh="vis_left_link_3" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+            <geom name="left_wheel_collision" type="mesh" mesh="coll_left_link_3" group="0" contype="2" conaffinity="1" condim="3" friction="0.8 0.005 0.0001" solref=".01 1" />
+            <joint name="left_link_3_joint" type="hinge" pos="0 0 0" axis="0 0 1" armature="0.002" damping="0.05" />
+          </body>
+        </body>
+      </body>
+      <body name="right_link1" pos="-0.046928958 0.13400417 0.039617917" quat="0.70710679066 -0.707106771713 0 0">
+        <inertial pos="0.0437084475811 -0.053078315404 0.034722028729" quat="0.0244356663711 0.44126121709 0.896668093463 0.0260339521743" mass="0.366433116064" diaginertia="0.000201137795007 0.00301850068774 0.00310844362648" />
+        <geom name="right_link1_visual" type="mesh" mesh="vis_right_link1" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+        <joint name="right_link1_joint" type="hinge" pos="0 0 0" axis="0 0 1" limited="true" range="-1.57 1.57" armature="0.004" damping="0.1" />
+        <body name="right_link2" pos="0.13155133 -0.16368948 0.043" quat="1 0 0 0">
+          <inertial pos="-0.0311020506823 0.109795782618 0.00639230914435" quat="0.776628915228 -0.018762974944 0.00983537846771 -0.629602052199" mass="0.982874508669" diaginertia="0.00100926626839 0.00524668771203 0.00564283535583" />
+          <geom name="right_link2_visual" type="mesh" mesh="vis_right_link2" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+          <joint name="right_link2_joint" type="hinge" pos="0 0 0" axis="0 0 1" limited="true" range="-2.5 2.5" armature="0.0062" damping="0.2" />
+          <body name="right_link 3" pos="-0.051225064 0.24469571 0.03105" quat="1 0 0 0">
+            <inertial pos="0.0024770253 -0.0026948019 -0.04279867" quat="0.720563890889 -0.111247834867 0.680485208675 0.0731538048104" mass="0.54" diaginertia="0.0002319316 0.005653001 0.0056569228" />
+            <geom name="right_link 3_visual" type="mesh" mesh="vis_right_link_3" group="0" contype="0" conaffinity="0" rgba="0.72 0.74 0.76 1" />
+            <geom name="right_wheel_collision" type="mesh" mesh="coll_right_link_3" group="0" contype="2" conaffinity="1" condim="3" friction="0.8 0.005 0.0001" solref=".01 1" />
+            <joint name="right_link_3_joint" type="hinge" pos="0 0 0" axis="0 0 1" armature="0.002" damping="0.05" />
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="motor_0" joint="left_link1_joint" gear="1" ctrllimited="true" ctrlrange="-40.0 40.0" />
+    <motor name="motor_1" joint="left_link2_joint" gear="1" ctrllimited="true" ctrlrange="-40.0 40.0" />
+    <motor name="motor_2" joint="right_link1_joint" gear="1" ctrllimited="true" ctrlrange="-40.0 40.0" />
+    <motor name="motor_3" joint="right_link2_joint" gear="1" ctrllimited="true" ctrlrange="-40.0 40.0" />
+    <motor name="motor_4" joint="left_link_3_joint" gear="1" ctrllimited="true" ctrlrange="-4.9 4.9" />
+    <motor name="motor_5" joint="right_link_3_joint" gear="1" ctrllimited="true" ctrlrange="-4.9 4.9" />
+  </actuator>
+  <keyframe>
+    <key name="standing" qpos="0 0 0.1545580292541 -2.0532624260466e-11 -0.55710789908861 3.0606485622592e-11 0.83044011751183 -0.25621800057774 -0.1964190552349 0 -0.25621805121894 -0.19641889268805 0" />
+  </keyframe>
+</mujoco>

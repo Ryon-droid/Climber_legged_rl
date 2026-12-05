@@ -1,0 +1,684 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="climber">
+  <!-- Generated from Climber CAD training model -->
+  <link name="base">
+    <inertial>
+      <origin xyz="-0.025734018 -0.016158064 0.018928793" rpy="0.0659149225554 0.38145172642 0.0596192356997" />
+      <mass value="12.7" />
+      <inertia ixx="0.196174492167" ixy="0.00495072799548" ixz="-0.0242015300544" iyy="0.0976918509441" iyz="-0.0037972804581" izz="0.145399203888" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base.stl" />
+      </geometry>
+      <material name="base_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link1">
+    <inertial>
+      <origin xyz="0.065948575 -0.086697289 -0.039798904" rpy="0.0232949435721 -0.0255072619349 0.675736560307" />
+      <mass value="0.21906973" />
+      <inertia ixx="0.00103988871759" ixy="0.0007573304702" ixz="2.22592248671e-05" iyy="0.000704228381903" iyz="-3.0478685991e-05" izz="0.0017141905895" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link1.stl" />
+      </geometry>
+      <material name="left_link1_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link1_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link2">
+    <inertial>
+      <origin xyz="-0.024472172 0.11200189 -0.015484612" rpy="-0.00470425485945 -0.219175983918 0.18336751267" />
+      <mass value="0.89" />
+      <inertia ixx="0.0017744549177" ixy="0.00030264272678" ixz="4.8217437837e-06" iyy="0.000189129895213" iyz="8.68655939992e-06" izz="0.00180327885708" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link2.stl" />
+      </geometry>
+      <material name="left_link2_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link2_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="base_linkother2">
+    <inertial>
+      <origin xyz="-1.4969825e-09 -1.467748e-09 -0.0089430495" rpy="0 -0 0" />
+      <mass value="0.0020385006" />
+      <inertia ixx="1.8065836e-07" ixy="0" ixz="0" iyy="1.8065836e-07" iyz="0" izz="2.3923827e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base_linkother2.stl" />
+      </geometry>
+      <material name="base_linkother2_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base_linkother2_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link_3">
+    <inertial>
+      <origin xyz="3.8167314e-05 6.8318166e-05 -0.0088219581" rpy="-0.11731765159 -0.232003444537 0.134940834208" />
+      <mass value="0.54" />
+      <inertia ixx="0.000204136981217" ixy="-1.72663804472e-07" ixz="-4.6040010495e-06" iyy="0.000201023195088" iyz="1.85884656963e-06" izz="0.000221267403695" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_3.stl" />
+      </geometry>
+      <material name="left_link_3_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_3_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link_rear3">
+    <inertial>
+      <origin xyz="-0.0063962606 -0.011845194 -0.005009526" rpy="-4.09925891507e-05 0.000519478289345 -0.114185673863" />
+      <mass value="0.038610441" />
+      <inertia ixx="0.000111964443815" ixy="-1.23127093517e-05" ixz="2.35668419996e-09" iyy="6.01495623167e-06" iyz="4.36433633286e-09" izz="0.000116926378853" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear3.stl" />
+      </geometry>
+      <material name="left_link_rear3_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear3_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link_rear4">
+    <inertial>
+      <origin xyz="0.032663646 0.040643406 0.0058292124" rpy="0.0344728246049 -1.16650484227e-06 -0.676971118838" />
+      <mass value="0.020992497" />
+      <inertia ixx="2.37715764629e-05" ixy="-1.80843028231e-05" ixz="-8.02810592858e-07" iyy="1.58029601475e-05" iyz="-9.9893791315e-07" izz="3.83861226896e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear4.stl" />
+      </geometry>
+      <material name="left_link_rear4_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear4_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="base_linkother">
+    <inertial>
+      <origin xyz="-4.2092271e-10 -1.8403559e-10 0.0049430275" rpy="0 -0 0" />
+      <mass value="0.0020384995" />
+      <inertia ixx="1.806582e-07" ixy="0" ixz="0" iyy="1.806582e-07" iyz="0" izz="2.3923818e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base_linkother.stl" />
+      </geometry>
+      <material name="base_linkother_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/base_linkother_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_gas_cylinder">
+    <inertial>
+      <origin xyz="0.0332204778172 2.14098509875e-08 0.0547219670142" rpy="0.529467890804 -0.13849173614 1.80246140099" />
+      <mass value="0.019490200718" />
+      <inertia ixx="1.76522707373e-05" ixy="-9.79778390119e-09" ixz="-1.03683716807e-05" iyy="2.39850447487e-05" iyz="5.94691140334e-09" izz="6.8675204994e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_gas_cylinder.stl" />
+      </geometry>
+      <material name="left_gas_cylinder_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_gas_cylinder_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_gas_rod">
+    <inertial>
+      <origin xyz="-0.0196860628902 1.4212641449e-08 -0.0324276000937" rpy="0.545606545519 0.00088479742054 1.56933881295" />
+      <mass value="0.00629438317645" />
+      <inertia ixx="5.54154515533e-06" ixy="6.52277909978e-11" ixz="-3.30565679557e-06" iyy="7.59302890148e-06" iyz="-3.9405810362e-11" izz="2.10313583739e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_gas_rod.stl" />
+      </geometry>
+      <material name="left_gas_rod_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_gas_rod_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link_rear_1">
+    <inertial>
+      <origin xyz="-0.0099382017 0.0078494592 -0.034254193" rpy="0.000227678454256 -0.326332475457 -0.668542973727" />
+      <mass value="0.11271452" />
+      <inertia ixx="9.86055983779e-05" ixy="4.45543206669e-05" ixz="-2.32296789845e-05" iyy="0.000119819472405" iyz="1.83499177012e-05" izz="0.000140865413217" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear_1.stl" />
+      </geometry>
+      <material name="left_link_rear_1_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_rear_1_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_link_reear2">
+    <inertial>
+      <origin xyz="0.0602644 0.012086537 -0.013981587" rpy="2.17734395481e-08 -0.0224628907689 0.197932506093" />
+      <mass value="0.022900199" />
+      <inertia ixx="2.65837456464e-06" ixy="-7.60479533992e-06" ixz="-8.80509082905e-07" iyy="3.90512617746e-05" iyz="-1.76593578666e-07" izz="4.10852349607e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_reear2.stl" />
+      </geometry>
+      <material name="left_link_reear2_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/left_link_reear2_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_link1">
+    <inertial>
+      <origin xyz="0.06483569 -0.085391194 0.036224738" rpy="-0.0228154067562 0.0258083219116 0.675004856863" />
+      <mass value="0.23426443" />
+      <inertia ixx="0.00110545996332" ixy="0.000803184436369" ixz="-2.30478617541e-05" iyy="0.000746992773692" iyz="3.17853009343e-05" izz="0.00182152413298" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link1.stl" />
+      </geometry>
+      <material name="right_link1_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link1_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_link2">
+    <inertial>
+      <origin xyz="-0.02456541 0.1125433 0.006242926" rpy="0.00342061440297 -0.0985223757978 0.181861929833" />
+      <mass value="0.89" />
+      <inertia ixx="0.00428386541239" ixy="0.000711112198789" ixz="1.96019019077e-05" iyy="0.000554875170442" iyz="-9.59450310322e-06" izz="0.00423911620716" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link2.stl" />
+      </geometry>
+      <material name="right_link2_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link2_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_other_2_link">
+    <inertial>
+      <origin xyz="-1.4970013e-09 1.4678603e-09 -0.0049430574" rpy="0 -0 0" />
+      <mass value="0.0020385006" />
+      <inertia ixx="1.8065836e-07" ixy="0" ixz="0" iyy="1.8065836e-07" iyz="0" izz="2.3923827e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_other_2_link.stl" />
+      </geometry>
+      <material name="right_other_2_link_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_other_2_link_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_link_3">
+    <inertial>
+      <origin xyz="0.0024770253 -0.0026948019 -0.04279867" rpy="-0.060873227455 -0.0491473832652 0.26322590857" />
+      <mass value="0.54" />
+      <inertia ixx="0.00563501130033" ixy="1.67307650441e-05" ixz="0.000341624507087" iyy="0.0056418043495" iyz="-0.000248454172307" izz="0.000265039750167" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link_3.stl" />
+      </geometry>
+      <material name="right_link_3_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_link_3_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_rear_link3">
+    <inertial>
+      <origin xyz="-0.0066628323 0.019165619 0.0049895544" rpy="8.0737813983e-05 0.000445827248387 0.133448317058" />
+      <mass value="0.037109242" />
+      <inertia ixx="9.48807580742e-05" ixy="1.21311772572e-05" ixz="2.58451203566e-09" iyy="6.14413164945e-06" iyz="-7.43434839446e-09" izz="0.000100036188676" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link3.stl" />
+      </geometry>
+      <material name="right_rear_link3_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link3_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_rear_link_4">
+    <inertial>
+      <origin xyz="0.027950677 -0.034779054 0.008766681" rpy="-0.0660477066057 4.62901970141e-06 0.676970770226" />
+      <mass value="0.024532196" />
+      <inertia ixx="2.92884025496e-05" ixy="2.21054386869e-05" ixz="-1.87421848029e-06" iyy="1.95479240252e-05" iyz="2.33209194285e-06" izz="4.68175733253e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link_4.stl" />
+      </geometry>
+      <material name="right_rear_link_4_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link_4_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_other_1_link">
+    <inertial>
+      <origin xyz="-4.2092324e-10 -1.8403604e-10 0.0050569631" rpy="0 -0 0" />
+      <mass value="0.0020384995" />
+      <inertia ixx="1.806582e-07" ixy="0" ixz="0" iyy="1.806582e-07" iyz="0" izz="2.3923818e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_other_1_link.stl" />
+      </geometry>
+      <material name="right_other_1_link_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_other_1_link_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_gas_cylinder">
+    <inertial>
+      <origin xyz="0.0332204679892 -7.48179687138e-08 0.0547219833697" rpy="0.529872481893 0.136780958637 1.34208094598" />
+      <mass value="0.019490246064" />
+      <inertia ixx="1.76522516519e-05" ixy="9.68737822914e-09" ixz="-1.03683549206e-05" iyy="2.39851671282e-05" iyz="-5.877541547e-09" izz="6.86751139343e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_gas_cylinder.stl" />
+      </geometry>
+      <material name="right_gas_cylinder_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_gas_cylinder_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_gas_rod">
+    <inertial>
+      <origin xyz="-0.0196860409006 -6.63294120872e-08 -0.0324275573633" rpy="0.545606633905 0.000883894290744 1.56934072506" />
+      <mass value="0.00629437156868" />
+      <inertia ixx="5.54152980405e-06" ixy="6.42913218552e-11" ixz="-3.30564819174e-06" iyy="7.5930088346e-06" iyz="-4.07676290978e-11" izz="2.1031308982e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_gas_rod.stl" />
+      </geometry>
+      <material name="right_gas_rod_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_gas_rod_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_rear_link1">
+    <inertial>
+      <origin xyz="-0.0099176916 0.0078332584 0.030749739" rpy="-0.000228040809639 0.326727487167 -0.668542976556" />
+      <mass value="0.11267844" />
+      <inertia ixx="9.85053182211e-05" ixy="4.44370068616e-05" ixz="2.3197281878e-05" iyy="0.000119663336984" iyz="-1.83243278926e-05" izz="0.000140623268795" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link1.stl" />
+      </geometry>
+      <material name="right_rear_link1_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link1_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_rear_link2">
+    <inertial>
+      <origin xyz="0.064509579 0.012937944 0.0049638978" rpy="-9.59769375505e-08 0.0531175962657 0.197932506933" />
+      <mass value="0.020861699" />
+      <inertia ixx="2.79574646471e-06" ixy="-7.15348364746e-06" ixz="1.94515930602e-06" iyy="3.70288731574e-05" iyz="3.90118224161e-07" izz="3.85695420779e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link2.stl" />
+      </geometry>
+      <material name="right_rear_link2_grey">
+        <color rgba="0.72 0.74 0.78 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="urdf_meshes/right_rear_link2_collision.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_link1_joint" type="revolute">
+    <origin xyz="-0.046928958 -0.13050423 0.039617917" rpy="-1.5707963 0 0" />
+    <parent link="base" />
+    <child link="left_link1" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="left_link2_joint" type="revolute">
+    <origin xyz="0.13155133 -0.16368948 -0.0395" rpy="0 -0 0" />
+    <parent link="left_link1" />
+    <child link="left_link2" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="base_linkother2_joint" type="revolute">
+    <origin xyz="-0.0036015978 -0.064900142 -0.0030000173" rpy="0 -0 0" />
+    <parent link="left_link2" />
+    <child link="base_linkother2" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="left_link_3_joint" type="continuous">
+    <origin xyz="-0.051225064 0.24469571 -0.04705" rpy="-3.14159260718 -0 0" />
+    <parent link="left_link2" />
+    <child link="left_link_3" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit effort="4.9" velocity="100" />
+  </joint>
+  <joint name="left_link_rear3_joint" type="revolute">
+    <origin xyz="0.0591981 -0.073660267 -0.06" rpy="-3.14159260718 -0 0" />
+    <parent link="left_link1" />
+    <child link="left_link_rear3" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="left_link_rear4_joint" type="revolute">
+    <origin xyz="-0.0036015978 0.064900142 0" rpy="0 -0 0" />
+    <parent link="left_link_rear3" />
+    <child link="left_link_rear4" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="base_linkother_joint" type="revolute">
+    <origin xyz="-0.023051279 -0.11011307 0" rpy="3.14159260718 -0 -0" />
+    <parent link="left_link_rear3" />
+    <child link="base_linkother" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="left_gas_pin_joint" type="continuous">
+    <origin xyz="0.04134787 0.0171525136885 -0.0431250124024" rpy="1.5707963 -0 -0" />
+    <parent link="left_link1" />
+    <child link="left_gas_cylinder" />
+    <axis xyz="0 1 0" />
+    <dynamics damping="0.05" friction="0" />
+  </joint>
+  <joint name="left_gas_slide_joint" type="prismatic">
+    <origin xyz="0.079896977 0 0.131609215598" rpy="0 -0 0" />
+    <parent link="left_gas_cylinder" />
+    <child link="left_gas_rod" />
+    <axis xyz="0.518937234278 0 0.854812346003" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="0.00103730138738" upper="0.0540373013874" effort="450" velocity="1" />
+  </joint>
+  <joint name="left_link_rear_1_joint" type="revolute">
+    <origin xyz="-0.046928958 -0.13050423 0.039617917" rpy="-1.5707963 0 0" />
+    <parent link="base" />
+    <child link="left_link_rear_1" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-3.2" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="left_link_reear2_joint" type="revolute">
+    <origin xyz="-0.074156642 0.058575101 -0.05775" rpy="-3.14159260718 -0 0" />
+    <parent link="left_link_rear_1" />
+    <child link="left_link_reear2" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_link1_joint" type="revolute">
+    <origin xyz="-0.046928958 0.13400417 0.039617917" rpy="-1.5707963 0 0" />
+    <parent link="base" />
+    <child link="right_link1" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_link2_joint" type="revolute">
+    <origin xyz="0.13155133 -0.16368948 0.043" rpy="0 -0 0" />
+    <parent link="right_link1" />
+    <child link="right_link2" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_other_1_joint" type="revolute">
+    <origin xyz="-0.0036015978 -0.064900142 0" rpy="-3.14159260718 -0 0" />
+    <parent link="right_link2" />
+    <child link="right_other_2_link" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_link_3_joint" type="continuous">
+    <origin xyz="-0.051225064 0.24469571 0.03105" rpy="0 -0 0" />
+    <parent link="right_link2" />
+    <child link="right_link_3" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit effort="4.9" velocity="100" />
+  </joint>
+  <joint name="right_rear_link3_joint" type="revolute">
+    <origin xyz="0.0591981 -0.073660267 0.0465" rpy="0 -0 0" />
+    <parent link="right_link1" />
+    <child link="right_rear_link3" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_rear_link_4_joint" type="revolute">
+    <origin xyz="-0.0036015978 -0.064900142 0.0055" rpy="0 -0 0" />
+    <parent link="right_rear_link3" />
+    <child link="right_rear_link_4" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_other_1_joint_2" type="revolute">
+    <origin xyz="-0.023051279 0.11011307 0" rpy="0 -0 0" />
+    <parent link="right_rear_link3" />
+    <child link="right_other_1_link" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-1.57" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_gas_pin_joint" type="continuous">
+    <origin xyz="0.04134787 0.0171525159058 0.0396250714832" rpy="1.5707963 -0 -0" />
+    <parent link="right_link1" />
+    <child link="right_gas_cylinder" />
+    <axis xyz="0 1 0" />
+    <dynamics damping="0.05" friction="0" />
+  </joint>
+  <joint name="right_gas_slide_joint" type="prismatic">
+    <origin xyz="0.079896977 0 0.131609215598" rpy="0 -0 0" />
+    <parent link="right_gas_cylinder" />
+    <child link="right_gas_rod" />
+    <axis xyz="0.518937234278 0 0.854812346003" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="0.00103730138738" upper="0.0540373013874" effort="450" velocity="1" />
+  </joint>
+  <joint name="right_rear_link1_joint" type="revolute">
+    <origin xyz="-0.046928958 0.13400417 0.039617917" rpy="-1.5707963 0 0" />
+    <parent link="base" />
+    <child link="right_rear_link1" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-3.2" upper="1.57" effort="40" velocity="100" />
+  </joint>
+  <joint name="right_rear_link2_joint" type="revolute">
+    <origin xyz="-0.074156642 0.058575101 0.0465" rpy="-3.14159260718 -0 0" />
+    <parent link="right_rear_link1" />
+    <child link="right_rear_link2" />
+    <axis xyz="0 0 1" />
+    <dynamics damping="0.05" friction="0" />
+    <limit lower="-2.5" upper="2.5" effort="40" velocity="100" />
+  </joint>
+</robot>

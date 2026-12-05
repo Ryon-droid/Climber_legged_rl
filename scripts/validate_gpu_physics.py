@@ -35,7 +35,8 @@ def validate(config_path, worlds=(1, 8, 16), steps=128):
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
     build_dynamics(config_path)
-    prepare_pose_bank(config_path)
+    if config.get('getup', {}).get('enabled'):
+        prepare_pose_bank(config_path)
     smoke(config_path, steps=1000)
     folder = ROOT / config['experiment']['output_directory']
     xml = folder / 'robot_experiment.xml'
@@ -66,6 +67,7 @@ def validate(config_path, worlds=(1, 8, 16), steps=128):
             results.append(dict(mode=mode, seconds=.2, qpos_max_abs_error=qpos_error,
                 qvel_max_abs_error=qvel_error, max_motor_torque_difference_Nm=max_force_error,
                 gpu_max_closure_error_m=max_closure, no_cpu_integration_fallback=True))
+            print('GPU_COMPARE ' + json.dumps(results[-1]), flush=True)
             if qpos_error > 2e-4 or qvel_error > .01 or max_force_error > .02:
                 raise AssertionError('Short CPU/CUDA dynamics comparison exceeds acceptance bounds')
             if max_closure > config['task']['terminate_max_closure_error_m']:
@@ -128,22 +130,25 @@ def validate(config_path, worlds=(1, 8, 16), steps=128):
     # Close-loop transfer is deliberately a separate measurement; float32 GPU
     # solver differences can affect an unstable balancing policy over seconds.
     parent = ROOT/'outputs/mujoco_runs/cad_getup_stand_round22_guarded_balance_20261031_183529/best/best_model.zip'
-    policy = PPO.load(parent, device='cpu')
     transfer = []
-    vector = WarpVecEnv([factory(xml, config_path)], settings)
-    try:
-        for mode in ('standing', 'folded'):
-            obs, _ = vector.envs[0].reset(seed=112000, options={'reset_mode': mode})
-            for _ in range(2000):
-                action, _ = policy.predict(obs[-36:], deterministic=True)
-                observations, _, done, infos = vector.step(action[None])
-                obs = observations[0]
-                if done[0]:
-                    transfer.append(dict(mode=mode, **infos[0]['episode_metrics'],
-                        success=infos[0]['combined_success'], getup=infos[0]['getup_metrics']))
-                    break
-    finally:
-        vector.close()
+    if parent.is_file():
+        policy = PPO.load(parent, device='cpu')
+        vector = WarpVecEnv([factory(xml, config_path)], settings)
+        try:
+            for mode in ('standing', 'folded'):
+                obs, _ = vector.envs[0].reset(seed=112000, options={'reset_mode': mode})
+                for _ in range(2000):
+                    action, _ = policy.predict(obs[-36:], deterministic=True)
+                    observations, _, done, infos = vector.step(action[None])
+                    obs = observations[0]
+                    if done[0]:
+                        transfer.append(dict(mode=mode, **infos[0]['episode_metrics'],
+                            success=infos[0]['combined_success'], getup=infos[0]['getup_metrics']))
+                        break
+        finally:
+            vector.close()
+    else:
+        print('GPU_TRANSFER_SKIPPED missing getup parent', flush=True)
     report = dict(simulation_only=True, integration_checks_passed=True,
         model_sha256=hashlib.sha256(xml.read_bytes()).hexdigest(), input_sha256=input_hashes(config_path),
         config_sha256=hashlib.sha256(config_path.read_bytes()).hexdigest(), model_contract=model_contract,

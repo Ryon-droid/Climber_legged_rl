@@ -607,6 +607,7 @@ def validate_policy_transfer(checkpoint, model_path, config, warm_start=False):
         if not (new_dynamic and config['training'].get('allow_dynamic_getup_warm_start',False)) and not velocity_standing:
             raise ValueError('Dynamic get-up changes the rising action map; explicit warm-start permission required')
     model_changed = previous_model.read_bytes()!=Path(model_path).read_bytes()
+    control_migration = bool(warm_start and config['training'].get('allow_control_warm_start', False))
     old_support = previous_config.get('getup', {}).get('support_control', {}).get('enabled', False)
     new_support = config.get('getup', {}).get('support_control', {}).get('enabled', False)
     support_migration = bool(warm_start and not old_support and new_support
@@ -639,7 +640,7 @@ def validate_policy_transfer(checkpoint, model_path, config, warm_start=False):
         new_control.pop('wheel_torque_limit_Nm')
         if old_control != new_control:
             raise ValueError('Wheel control migration only permits wheel_kv and wheel torque limit')
-    if model_changed and not (support_migration or policy_migration):
+    if model_changed and not (support_migration or policy_migration or control_migration):
         if wheel_control_migration:
             wheel_control_transfer(previous_model, model_path, previous_config)
         elif spring_migration:
@@ -654,7 +655,7 @@ def validate_policy_transfer(checkpoint, model_path, config, warm_start=False):
           ('mass','physics','control','spring','task','reward','push','getup',
            'observations','robustness','balance_recovery'))
     for key in keys:
-        if key == 'control' and (support_migration or policy_migration or wheel_control_migration):
+        if key == 'control' and (support_migration or policy_migration or wheel_control_migration or control_migration):
             continue
         if key == 'spring' and spring_migration:
             continue
@@ -853,7 +854,7 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
     physics_backend = config['experiment'].get('physics_backend', 'mujoco')
     if physics_backend not in ('mujoco', 'mujoco_warp'):
         raise ValueError('Unknown physics_backend: ' + str(physics_backend))
-    maximum_envs = 64 if physics_backend == 'mujoco_warp' else 14
+    maximum_envs = 64
     if total_steps<=0 or not 1 <= num_envs <= maximum_envs:
         raise ValueError(f'Require positive steps and 1..{maximum_envs} environments')
     if settings.get('velocity_estimator', {}).get('enabled'):

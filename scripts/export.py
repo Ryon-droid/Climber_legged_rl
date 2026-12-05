@@ -13,18 +13,26 @@ def main() -> None:
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--config",type=Path,
         help="Deployment config; defaults to the checkpoint run's saved config.yaml")
+    parser.add_argument("--model",type=Path,
+        help="Prepared robot XML; overrides the checkpoint directory model")
     args=parser.parse_args()
     import numpy as np
     import torch
     from stable_baselines3 import PPO
     from climber_legged_rl.mujoco_env import make_mujoco_env as ClimberMujocoEnv
-    from climber_legged_rl.mujoco_model import load_config
+    from climber_legged_rl.mujoco_model import ROOT, load_config
     directory=args.checkpoint.resolve().parent
     if directory.name in ("checkpoints","best"):
         directory=directory.parent
     config_path=args.config.resolve() if args.config else directory/"config.yaml"
     model_path=directory/"robot_experiment.xml"
     config=load_config(config_path)
+    if config.get('getup', {}).get('enabled'):
+        # The checkpoint's historical XML does not match the selected deployment
+        # pose bank; get-up export must use the explicitly prepared task model.
+        model_path=ROOT/config['experiment']['output_directory']/"robot_experiment.xml"
+    if args.model is not None:
+        model_path=args.model.resolve()
     policy=PPO.load(str(args.checkpoint),device="cpu").policy
     policy.set_training_mode(False)
 
@@ -94,6 +102,26 @@ def main() -> None:
             "wheel_action_scale_rad_s":config["control"]["wheel_action_scale_rad_s"],
             "wheel_action_sign":list(config["control"].get("wheel_action_sign",[1.0,-1.0])),
             "control_frequency_hz":1.0/env.dt,
+            "control_period_s":float(env.dt),
+            "control_gains":{
+                "leg_kp":float(config['control']['leg_kp']),"leg_kd":float(config['control']['leg_kd']),
+                "wheel_kv":float(config['control']['wheel_kv']),
+                "leg_torque_limit_Nm":float(config['control']['leg_torque_limit_Nm']),
+                "wheel_torque_limit_Nm":float(config['control']['wheel_torque_limit_Nm']),
+                "leg_speed_limit_rad_s":float(config['control']['leg_speed_limit_rad_s']),
+                "wheel_speed_limit_rad_s":float(config['control']['wheel_speed_limit_rad_s']),
+                "decimation":int(config['control']['decimation'])},
+            "leg_joint_limits_rad":{
+                name:[float(lo),float(hi)] for name,lo,hi in
+                zip(config['control']['leg_joints'],env.leg_low,env.leg_high)},
+            "target_hip_height_m":float(env.target_hip_height),
+            "target_virtual_leg_length_m":float(env.target_virtual_leg_length),
+            "standing_base_quat_wxyz":env.nominal_qpos[3:7].tolist(),
+            "chassis_axes_in_base":env.chassis_axes.tolist(),
+            # Report the contact layer actually present in the XML, not the config
+            # default: the motion actor must be exported against the unified model.
+            "ground_contact":("wheels_only" if int(np.count_nonzero(env.model.geom_contype))<=2
+                              else "all_meshes"),
             "model_sha256":hashlib.sha256(model_path.read_bytes()).hexdigest(),
             "checkpoint_sha256":hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
             "random_observation_max_abs_error":max_error,
@@ -150,9 +178,10 @@ def main() -> None:
         # After export, build the obs action slots from the RAW actor output, then apply
         # the same mixer below to the executed action.
         contract['observation_history']['action_slots'] = (
-            "dims 18-21 = a[0:4]; dims 22-23 = " +
-            ("clip([a[4]-a[5], a[4]+a[5]])" if layout == 'v_yaw' else "a[4:6]") +
-            " from the raw policy output")
+            "dims 18-21 = clipped raw leg action a[0:4]; dims 22-23 = the wheel "
+            "commands actually applied on the previous control step"
+            + (" (v_yaw mix then MOTION-only slew)" if layout == 'v_yaw' else "")
+            + "; do not re-derive them from the unexecuted actor output")
         contract['observation_history']['feedforward_in_action_slots'] = False
         feedforward = config['task'].get('yaw_feedforward', {})
         contract['yaw_feedforward'] = {
@@ -181,6 +210,10 @@ def main() -> None:
             formula='v_next = v_prev + clip(v_target - v_prev, -limit, limit); L = v_next - d, R = v_next + d',
             note='Controller-side damping of the 12 Hz wheel-servo limit cycle (the only measured smoother). '
                  'The actor graph does not contain it; mirror it exactly')
+        if config.get('getup', {}).get('enabled'):
+            contract['deployment_wheel_command_slew_limit'].update(
+                applies_when='MOTION only; bypass the limiter throughout GETUP',
+                enabled_during_getup=False)
         contract['robustness'] = config.get('robustness', {})
         contract['observation_frame'] = ("chassis frame = base xmat @ chassis_axes; "
             "gravity = R^T [0,0,-1]; angular/linear velocity = R^T body velocity")

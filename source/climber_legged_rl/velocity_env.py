@@ -139,6 +139,15 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
                     axis_probability=self.schedule.get('axis_probability',0.)
                     if np.any(target) and axis_probability and self.np_random.random()<axis_probability:
                         target[int(self.np_random.integers(2))]=0.
+                # Diagonal curriculum: start with a reduced yaw component while
+                # moving, then ramp to the full command.  Pure yaw commands keep
+                # the full range so turning-in-place is still trained.
+                combined_start = float(self.schedule.get('combined_yaw_start_scale', 1.0))
+                combined_ramp = float(self.schedule.get('combined_yaw_ramp_env_steps', 0.0) or 0.0)
+                if (self.training_curriculum and 0.0 <= combined_start < 1.0
+                        and combined_ramp > 0.0 and abs(target[0]) > 1e-6 and abs(target[1]) > 1e-6):
+                    fraction = min(1.0, max(0.0, self.curriculum_steps / combined_ramp))
+                    target[1] *= combined_start + (1.0 - combined_start) * fraction
                 self.next_command_seconds = seconds + self.schedule['resample_seconds']
             self._new_command(target)
         fraction = np.clip((seconds-self.command_changed_seconds)/self.schedule['ramp_seconds'], 0., 1.)
@@ -188,15 +197,48 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
             progress = float(linear[0]) * np.sign(command_forward)
             terms['progress'] = float(np.clip(progress, 0.0, abs(command_forward))
                 / abs(command_forward)) * weights.get('progress', 0.0)
+        # Anneal the yaw kernel from a broad value to the final one.  With the
+        # final sigma (0.15 rad/s) a standing policy that does not turn has
+        # exp(-(2.0/0.15)^2) ~ 0 reward and no gradient, which is the documented
+        # yaw local optimum.  The broad start gives a usable gradient and then
+        # tightens for accuracy.
+        yaw_sigma = float(task['yaw_tracking_sigma_rad_s'])
+        yaw_sigma_start = task.get('yaw_tracking_sigma_start_rad_s')
+        yaw_anneal = float(task.get('yaw_tracking_anneal_env_steps', 0.0) or 0.0)
+        # Only broaden the kernel for commands that actually ask for yaw.
+        # Zero-yaw commands (idle/forward/backward) keep the tight hold so a
+        # warm-started policy does not learn to drift sideways while driving
+        # straight; otherwise the broad early kernel rewards that drift.
+        if (self.training_curriculum and yaw_sigma_start is not None and yaw_anneal > 0.0
+                and abs(float(executed_command[1])) > 1e-6):
+            fraction = min(1.0, max(0.0, self.curriculum_steps / yaw_anneal))
+            yaw_sigma = float(yaw_sigma_start) + (yaw_sigma - float(yaw_sigma_start)) * fraction
         terms['yaw_tracking'] = float(np.exp(-((angular[2]-executed_command[1])
-            / task['yaw_tracking_sigma_rad_s'])**2)) * weights['yaw_tracking']
+            / yaw_sigma)**2)) * weights['yaw_tracking']
+        # Linear yaw tracking penalty on top of the exponential kernel. The
+        # kernel goes to ~0 (and has no gradient) once the error exceeds a few
+        # sigma, which traps a warm-started policy that drifts far off the yaw
+        # command (e.g. forward_left cases drifting >0.5 rad/s). A linear term
+        # keeps a constant recovery gradient regardless of error magnitude.
+        terms['yaw_linear'] = -float(weights.get('yaw_linear', 0.0)) * abs(
+            float(angular[2]) - float(executed_command[1]))
+        if (abs(float(executed_command[1])) <= 1e-6
+                and weights.get('yaw_hold', 0.0) > 0.0):
+            # The tight exponential kernel has no gradient once a warm-started
+            # policy drifts far (e.g. >1 rad/s).  A linear hold keeps a constant
+            # recovery gradient for idle/straight commands without teaching the
+            # policy to turn in place.
+            terms['yaw_hold'] = -float(weights['yaw_hold']) * abs(float(angular[2]))
         # Action-space shaping for turning. With the v_yaw layout the yaw channel is
         # action[5] itself; with the historical layout the split a4 - a5 is the
         # differential. Positive differential produces positive yaw (left turn).
         if abs(executed_command[1]) > 1e-6 and weights.get('yaw_action_shaping', 0.0) > 0:
             wheel_split = (float(action[5]) if self.wheel_command_layout == 'v_yaw'
                            else float(action[4]) - float(action[5]))
-            target_split = float(task.get('yaw_action_per_rad_s', 0.7)) * float(executed_command[1])
+            # The yaw channel is bounded to [-1, 1]; clip the shaping target so
+            # large commands still reward the maximum achievable differential.
+            target_split = float(np.clip(
+                task.get('yaw_action_per_rad_s', 0.7) * float(executed_command[1]), -1.0, 1.0))
             terms['yaw_action_shaping'] = float(np.exp(-((wheel_split - target_split)
                 / task.get('yaw_action_sigma', 0.20))**2)) * weights['yaw_action_shaping']
         if executed_idle:

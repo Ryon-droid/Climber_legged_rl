@@ -78,6 +78,14 @@ class ClimberMujocoEnv(gym.Env):
         self.q_indices = np.array([int(self.model.joint(n).qposadr[0]) for n in names])
         self.v_indices = np.array([int(self.model.joint(n).dofadr[0]) for n in names])
         self.base_id = self.model.body("base").id
+        # Nominal base inertial properties, restored on every reset and then
+        # perturbed by the configured robustness ranges.
+        self._nominal_base_mass = float(self.model.body_mass[self.base_id])
+        self._nominal_base_inertia = self.model.body_inertia[self.base_id].copy()
+        self._nominal_base_ipos = self.model.body_ipos[self.base_id].copy()
+        robustness = self.config.get('robustness', {})
+        self._base_mass_delta_kg = robustness.get('base_mass_delta_kg')
+        self._base_com_delta_xyz_m = robustness.get('base_com_delta_xyz_m')
         self.hip_ids = [self.model.body(f"{s}_link1").id for s in ("left", "right")]
         self.wheel_ids = [self.model.body(f"{s}_link 3").id for s in ("left", "right")]
         self.wheel_geoms = [self.model.geom(f"{s}_wheel_collision").id for s in ("left", "right")]
@@ -115,7 +123,8 @@ class ClimberMujocoEnv(gym.Env):
         self.dt = self.model.opt.timestep * self.control["decimation"]
         from .push_disturbance import PushDisturbance
         self.push = PushDisturbance(self.config.get('push', {}), self.dt)
-        if self.push.enabled and not self.stationary_hold:
+        if (self.push.enabled and not self.stationary_hold
+                and not self.config.get("task", {}).get("velocity_tracking", False)):
             raise ValueError('Push recovery currently requires stationary hold observations')
         self.max_steps = math.ceil(self.config["task"]["episode_seconds"] / self.dt)
         self.action_space = spaces.Box(-1.0, 1.0, shape=(6,), dtype=np.float32)
@@ -226,8 +235,29 @@ class ClimberMujocoEnv(gym.Env):
             raise RuntimeError("Invalid observation: numerical instability or wrong dimensions")
         return np.clip(obs, -10, 10).astype(np.float32)
 
+    def _randomize_base_inertial(self):
+        """Perturb base mass and COM once per episode, then rebuild constants."""
+        if self._base_mass_delta_kg is None and self._base_com_delta_xyz_m is None:
+            return
+        mass = self._nominal_base_mass
+        if self._base_mass_delta_kg is not None:
+            mass += float(self.np_random.uniform(*self._base_mass_delta_kg))
+            if mass <= 0.0:
+                raise ValueError('Randomized base mass must remain positive')
+        self.model.body_mass[self.base_id] = mass
+        self.model.body_inertia[self.base_id] = self._nominal_base_inertia * (mass / self._nominal_base_mass)
+        if self._base_com_delta_xyz_m is not None:
+            delta = np.asarray(self._base_com_delta_xyz_m, dtype=np.float64)
+            if delta.ndim == 0:
+                delta = np.full(3, float(delta))
+            if delta.shape != (3,) or not np.isfinite(delta).all() or np.any(delta < 0.0):
+                raise ValueError('base_com_delta_xyz_m must be a nonnegative scalar or three entries')
+            self.model.body_ipos[self.base_id] = self._nominal_base_ipos + self.np_random.uniform(-delta, delta)
+        mujoco.mj_setConst(self.model, self.data)
+
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        self._randomize_base_inertial()
         mujoco.mj_resetDataKeyframe(self.model, self.data, 0)
         tilt = self.np_random.normal(0.0, self.config["task"]["reset_tilt_std_rad"], 2)
         # A rigid-base rotation preserves every internal closed-chain relation.
@@ -348,7 +378,10 @@ class ClimberMujocoEnv(gym.Env):
         height = float(np.mean(self.data.xpos[self.hip_ids, 2]))
         target_height = (self.target_hip_height if self.cad_dynamics else
                          self.config["physics"]["wheel_radius_m"] + self.config["physics"]["rest_height_hip_above_wheel_m"])
-        max_closure = float(np.linalg.norm(closure_error(self.model, self.data),axis=1).max())
+        closure = closure_error(self.model, self.data)
+        # The 2R proxy has no equality constraints, so an empty array is a valid
+        # "no closure" result rather than a failure.
+        max_closure = float(np.linalg.norm(closure, axis=1).max()) if closure.size else 0.0
         base_contact = False
         wheel_contacts = set()
         for contact in self.data.contact:
@@ -360,16 +393,30 @@ class ClimberMujocoEnv(gym.Env):
                 else:
                     wheel_contacts.update(pair.intersection(self.wheel_geoms))
         task = self.config["task"]
+        sharp_sigma = task.get('linear_tracking_sharp_sigma_m_s')
+        if sharp_sigma is not None and (not np.isfinite(sharp_sigma) or sharp_sigma <= 0):
+            raise ValueError('linear_tracking_sharp_sigma_m_s must be finite and positive')
         reason = self._termination_reason(base_contact, upright, max_closure)
         terminated = reason is not None
         truncated = self.steps >= self.max_steps and not terminated
         weights = self.config["reward"]
         sigma = task.get('upright_sigma_rad')
         posture_reward = upright if sigma is None else np.exp(-(tilt/sigma)**2)
+        # Asymmetric pitch penalty: a wheel-legged biped can recover from a
+        # forward lean by accelerating, but a backward lean tips over the rear
+        # support line. Penalise the backward pitch component more heavily so
+        # the policy learns to keep the CoM forward of the wheels when driving
+        # in reverse. The sign selects which gravity[0] polarity is "backward"
+        # because the chassis frame may flip axes across model variants.
+        backward_sign = float(task.get('backward_pitch_gravity_sign', 1.0))
+        backward_pitch = max(0.0, -backward_sign * float(gravity[0]))
         terms = {
             "upright": posture_reward * weights["upright"],
+            "backward_pitch_penalty": -float(weights.get('backward_pitch_penalty', 0.0)) * backward_pitch,
             "hip_height": np.exp(-((height-target_height)/0.04)**2) * weights.get("hip_height",0.),
             "linear_tracking": np.exp(-((linear[0]-self.commands[0])**2 + linear[1]**2)/0.1) * weights["linear_tracking"],
+            "linear_tracking_sharp": ((np.exp(-((linear[0]-self.commands[0])**2 + linear[1]**2)/sharp_sigma**2) - 1.)
+                                      * weights.get("linear_tracking_sharp", 0.)) if sharp_sigma else 0.,
             "yaw_tracking": np.exp(-(angular[2]-self.commands[1])**2/0.25) * weights["yaw_tracking"],
             "action_rate": -weights["action_rate"] * float(np.mean((action-previous)**2)),
             # Common-mode only: the 12 Hz jitter is a forward-channel limit cycle, and
@@ -382,6 +429,8 @@ class ClimberMujocoEnv(gym.Env):
         displacement, heading_error = self._hold_errors()
         if self.stationary_hold:
             terms['linear_tracking'] = float(np.exp(-np.sum(linear[:2]**2)/task['linear_tracking_sigma_m_s']**2)) * weights['linear_tracking']
+            if sharp_sigma:
+                terms['linear_tracking_sharp'] = (float(np.exp(-np.sum(linear[:2]**2)/sharp_sigma**2)) - 1.) * weights.get('linear_tracking_sharp', 0.)
             terms['yaw_tracking'] = float(np.exp(-(angular[2]/task['yaw_tracking_sigma_rad_s'])**2)) * weights['yaw_tracking']
             terms['position_hold'] = float(np.exp(-np.sum(displacement**2)/task['position_sigma_m']**2)) * weights['position_hold']
             terms['heading_hold'] = float(np.exp(-(heading_error/task['heading_sigma_rad'])**2)) * weights['heading_hold']
@@ -460,7 +509,11 @@ class ClimberMujocoEnv(gym.Env):
 
 def _make_task_env(model_path, config_path=DEFAULT_CONFIG, render_mode=None):
     """Select the combined task explicitly; historical configs retain their behavior."""
-    if load_config(config_path).get('task', {}).get('velocity_tracking', False):
+    config = load_config(config_path)
+    if config.get('experiment', {}).get('model_route') == 'proxy_2r':
+        from .proxy_env import ClimberProxyVelocityEnv
+        return ClimberProxyVelocityEnv(model_path, config_path, render_mode=render_mode)
+    if config.get('task', {}).get('velocity_tracking', False):
         from .velocity_env import ClimberVelocityEnv
         return ClimberVelocityEnv(model_path,config_path,render_mode=render_mode)
     if load_config(config_path).get('getup', {}).get('enabled', False):

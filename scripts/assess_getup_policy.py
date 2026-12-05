@@ -24,7 +24,12 @@ def assess(config, checkpoint, episodes, seed, horizon=None, modes=('standing','
         if not env.pose_bank:
             env.close()
             raise ValueError('Rearward offset must match the prepared pose bank')
-    policy = PPO.load(checkpoint, device='cpu')
+    try:
+        policy = PPO.load(checkpoint, device='cpu')
+    except Exception:
+        # Residual-yaw checkpoints carry extra policy keys; load with their own class.
+        from climber_legged_rl.yaw_residual import YawResidualPPO
+        policy = YawResidualPPO.load(checkpoint, device='cpu')
     results = {}
     try:
         for mode in modes:

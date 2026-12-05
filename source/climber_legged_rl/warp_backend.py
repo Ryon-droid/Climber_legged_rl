@@ -84,7 +84,11 @@ class WarpPhysics:
             raise ValueError('Batched environments must share the same physical timestep')
         self.targets_host = np.zeros((self.count, 6), np.float32)
         with wp.ScopedDevice(self.device):
-            self.model = mw.put_model(bases[0].model, batch_sizes={'geom_friction': self.count})
+            self.model = mw.put_model(bases[0].model, batch_sizes={
+                'geom_friction': self.count,
+                'body_mass': self.count,
+                'body_ipos': self.count,
+            })
             self.data = mw.put_data(bases[0].model, bases[0].data, nworld=self.count,
                 nconmax=self.settings.get('nconmax', 512), njmax=self.settings.get('njmax', 1024))
             self.qindex = wp.array(bases[0].q_indices.astype(np.int32), dtype=int)
@@ -122,6 +126,8 @@ class WarpPhysics:
         # The leading model batch dimension preserves independent wheel/ground
         # friction sampling; no world silently inherits another world's model.
         self.model.geom_friction.assign(np.stack([b.model.geom_friction for b in bases]).astype(np.float32))
+        self.model.body_mass.assign(np.stack([b.model.body_mass for b in bases]).astype(np.float32))
+        self.model.body_ipos.assign(np.stack([b.model.body_ipos for b in bases]).astype(np.float32))
         self.saturation.zero_()
         self.data.overflow.zero_()
 

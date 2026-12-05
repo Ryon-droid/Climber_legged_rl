@@ -319,19 +319,19 @@ def build_dynamics(config_path=DEFAULT_DYNAMICS_CONFIG):
         largest = max(geoms, key=lambda g: float(np.ptp(geom_vertices(fixed, data, fixed.geom(g.get('name')).id), axis=0)[2]))
         largest.set('name', side + '_wheel_collision')
         largest.set('friction',f"{physics['wheel_friction']} .005 .0001")
-    # Everything except the explicit wheel tire collides with nothing.  The
-    # cad_repaired XML piles every leg mesh into the base body too, so those
-    # phantom vertices sit far below the chassis plate in the level artefact.
-    # Set inactive geoms to (0, 0) so MuJoCo skips them entirely.  The active
-    # wheel tire keeps (2, 1) to match ground (1, 2):
-    #   ground.conaffinity(2) & wheel.contype(2) = 2  ✓
-    #   wheel.conaffinity(1)  & ground.contype(1) = 1  ✓
-    for geom in root.findall('.//body/geom'):
-        geom.set('contype', '0'); geom.set('conaffinity', '0')
-    for side in ('left', 'right'):
-        coll = root.find(f'.//body/geom[@name="{side}_wheel_collision"]')
-        if coll is not None:
-            coll.set('contype', '2'); coll.set('conaffinity', '1')
+    # Velocity tasks use wheel-only contact to avoid phantom leg meshes piled
+    # into the base body. Prone get-up needs chassis and leg support, so retain
+    # the original all-mesh ground contact only when explicitly requested.
+    ground_contact = physics.get('ground_contact', 'wheels_only')
+    if ground_contact not in ('wheels_only', 'all_meshes'):
+        raise ValueError('physics.ground_contact must be wheels_only or all_meshes')
+    if ground_contact == 'wheels_only':
+        for geom in root.findall('.//body/geom'):
+            geom.set('contype', '0'); geom.set('conaffinity', '0')
+        for side in ('left', 'right'):
+            coll = root.find(f'.//body/geom[@name="{side}_wheel_collision"]')
+            if coll is not None:
+                coll.set('contype', '2'); coll.set('conaffinity', '1')
     # Env uses a set of all base mesh geoms; name one for legacy API compatibility.
     base.find('geom').set('name', 'base_collision')
     active = set(control['leg_joints'] + control['wheel_joints'])

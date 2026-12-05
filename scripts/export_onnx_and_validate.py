@@ -30,6 +30,7 @@ def main() -> None:
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--config", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--model", type=Path, help="Prepared robot XML; overrides checkpoint resolution")
     args = p.parse_args()
 
     config = load_config(args.config)
@@ -114,8 +115,16 @@ def main() -> None:
     ckpt_dir = ckpt.parent if ckpt.parent.name in ("checkpoints", "best") else ckpt
     run_dir = ckpt_dir.parent if ckpt_dir.name in ("checkpoints", "best") else ckpt_dir
     model_path = run_dir / "robot_experiment.xml"
-    if not model_path.exists():
-        model_path = Path("/home/climber/Climber_legged_rl/outputs/cad_balance_spring208_phase3d1_velocity/robot_experiment.xml")
+    from climber_legged_rl.mujoco_model import ROOT
+    candidate = ROOT / config["experiment"]["output_directory"] / "robot_experiment.xml"
+    if config.get("getup", {}).get("enabled") and candidate.exists():
+        # A get-up checkpoint carries its historical XML; validation must use the
+        # explicitly selected deployment task model and its matching pose bank.
+        model_path = candidate
+    elif not model_path.exists():
+        model_path = candidate if candidate.exists() else model_path
+    if args.model is not None:
+        model_path = args.model.resolve()
 
     env = ClimberMujocoEnv(str(model_path), str(args.config))
     try:
@@ -204,6 +213,9 @@ def main() -> None:
         "onnx_file": str(onnx_path),
         "onnx_sha256": hashlib.sha256(onnx_path.read_bytes()).hexdigest(),
         "checkpoint_sha256": hashlib.sha256(ckpt.read_bytes()).hexdigest(),
+        "config_sha256": hashlib.sha256(args.config.read_bytes()).hexdigest(),
+        "model_file": str(model_path),
+        "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
         "input_shape": [1, obs_dim],
         "output_shape": [1, 6],
         "opset_version": 17,
