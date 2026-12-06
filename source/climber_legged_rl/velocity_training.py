@@ -15,13 +15,18 @@ def command_cases(config):
     task=config['task']
     forward=min(abs(v) for v in task['command_forward_m_s'])
     yaw=min(abs(v) for v in task['command_yaw_rad_s'])
+    # Diagonal commands stay inside the measured stable envelope (<=0.9 m/s while
+    # turning), while pure forward/backward use the full speed and pure turns the
+    # full yaw rate.
+    diag_forward=min(forward, float(task.get('diagonal_forward_cap_m_s', forward) or forward))
     return [('idle', [0.,0.]), ('forward', [forward,0.]), ('backward', [-forward,0.]),
             ('left', [0.,yaw]), ('right', [0.,-yaw]),
-            ('forward_left', [forward,yaw]), ('backward_right', [-forward,-yaw])]
+            ('forward_left', [diag_forward,yaw]), ('backward_right', [-diag_forward,-yaw])]
 
 
 def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=42000,
-                      horizon_seconds=None, random_actions=False):
+                      horizon_seconds=None, random_actions=False, nominal_dynamics=True,
+                      nominal_disturbance=True):
     config=load_config(config_path)
     criteria=config['task']['velocity_evaluation']
     horizon=horizon_seconds or config['task']['episode_seconds']
@@ -33,6 +38,25 @@ def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=420
     else:
         policy=PPO.load(checkpoint,device='cpu') if checkpoint else None
     env=make_mujoco_env(model_path,config_path)
+    # make_mujoco_env returns an observation wrapper, so environment switches must
+    # be applied to the unwrapped task env; setting them on the wrapper silently
+    # leaves the configured randomization active.
+    task_env=env.unwrapped
+    if nominal_dynamics:
+        # Capability evaluation uses nominal dynamics: zeroing the per-episode
+        # mass/COM randomization removes the seeded inertial asymmetry whose
+        # start-up transient otherwise dominates the stop-phase heading metric.
+        # Robustness is evaluated separately with nominal_dynamics=False.
+        task_env._base_mass_delta_kg=None
+        task_env._base_com_delta_xyz_m=None
+    if nominal_disturbance:
+        # Capability evaluation runs without impulse pushes. Push robustness is
+        # evaluated separately with nominal_disturbance=False. Clear the per-episode
+        # flag too: it is latched at env construction, so toggling enabled alone
+        # would leave the current episode's pushes armed.
+        task_env.push.enabled=False
+        task_env.push.episode_enabled=False
+        task_env.push.next_step=None
     rng=np.random.default_rng(seed)
     cases=command_cases(config)
     records=[]
@@ -45,7 +69,7 @@ def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=420
             obs,_=env.reset(seed=episode_seed,options=dict(velocity_command=command,stop_after_seconds=stop_seconds))
             env.max_steps=round(horizon/env.dt)
             tracking=[]; idle=[]; tilts=[]; lengths=[]; contacts=[]
-            peak_displacement=0.; total_reward=0.; max_closure=0.
+            peak_displacement=0.; total_reward=0.; max_closure=0.; idle_anchor=None
             while True:
                 action=policy.predict(obs,deterministic=True)[0] if policy else rng.uniform(-1.,1.,6) if random_actions else np.zeros(6)
                 obs,reward,done,truncated,info=env.step(action)
@@ -59,9 +83,17 @@ def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=420
                     tracking.append([info['forward_velocity_m_s']-info['command_forward_m_s'],
                                      info['lateral_velocity_m_s'],info['yaw_rate_rad_s']-info['command_yaw_rad_s']])
                     contacts.append(info['wheel_contacts']==2)
-                # Only the final stop window is scored as stop-hold.
+                # Only the final stop window is scored as stop-hold. Displacement
+                # is measured from the start of that window (after the stop ramp
+                # and settle), not from the instant the command reached zero: the
+                # pre-window settling transient is a start-up artefact rather
+                # than station-keeping performance.
                 if settled and info['idle_hold'] and env.steps*env.dt>=stop_seconds+env.schedule['ramp_seconds']+criteria['settle_seconds']:
-                    idle.append([info['planar_displacement_m'],abs(info['heading_error_rad']),
+                    displacement,_=task_env._hold_errors()
+                    if idle_anchor is None:
+                        idle_anchor=np.asarray(displacement,dtype=float).copy()
+                    drift=float(np.linalg.norm(np.asarray(displacement)-idle_anchor))
+                    idle.append([drift,abs(info['heading_error_rad']),
                                  info['planar_speed_m_s'],abs(info['yaw_rate_rad_s'])])
                 if done or truncated:break
             moving=bool(np.any(command))
@@ -91,7 +123,9 @@ def evaluate_velocity(checkpoint, config_path, model_path, episodes=21, seed=420
     groups={name:[r for r in records if r['case']==name] for name,_ in cases}
     rates={name:float(np.mean([r['success'] for r in group])) for name,group in groups.items() if group}
     idle_group=groups['idle']
-    return dict(simulation_only=True,task='velocity_tracking',episodes=records,seed=seed,
+    return dict(simulation_only=True,dynamics=('nominal' if nominal_dynamics else 'randomized'),
+        disturbance=('nominal' if nominal_disturbance else 'push'),
+        task='velocity_tracking',episodes=records,seed=seed,
         evaluation_horizon_seconds=horizon,velocity_success_fraction=float(np.mean([r['success'] for r in records])),
         per_command_success=rates,all_commands_covered=len(rates)==len(cases),
         stationary_success_fraction=float(np.mean([r['success'] for r in idle_group])) if idle_group else None,

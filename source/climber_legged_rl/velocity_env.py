@@ -107,6 +107,11 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
         self.ramp_start = self.commands.copy()
         self.command_target = np.asarray(command, dtype=float).copy()
         self.command_changed_seconds = self.steps * self.dt
+        # Straight-line heading anchor: a zero-yaw motion command should keep the
+        # current heading, so record it at command start for the heading stabiliser
+        # (a turn command deliberately changes heading and must not be corrected).
+        rotation = self._rotation()
+        self.straight_heading = float(np.arctan2(rotation[1, 0], rotation[0, 0]))
 
     def _update_commands(self):
         seconds = self.steps * self.dt
@@ -139,6 +144,12 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
                     axis_probability=self.schedule.get('axis_probability',0.)
                     if np.any(target) and axis_probability and self.np_random.random()<axis_probability:
                         target[int(self.np_random.integers(2))]=0.
+                # Diagonal safety cap: translating fast AND turning fast tips this
+                # robot (measured boundary: >0.9 m/s forward with >=0.6 rad/s yaw).
+                # Limit the forward component of combined commands to the stable envelope.
+                diag_cap = float(task.get('diagonal_forward_cap_m_s', 0.0) or 0.0)
+                if diag_cap > 0.0 and abs(target[0]) > 1e-6 and abs(target[1]) > 1e-6:
+                    target[0] = float(np.clip(target[0], -diag_cap, diag_cap))
                 # Diagonal curriculum: start with a reduced yaw component while
                 # moving, then ramp to the full command.  Pure yaw commands keep
                 # the full range so turning-in-place is still trained.
@@ -148,6 +159,15 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
                         and combined_ramp > 0.0 and abs(target[0]) > 1e-6 and abs(target[1]) > 1e-6):
                     fraction = min(1.0, max(0.0, self.curriculum_steps / combined_ramp))
                     target[1] *= combined_start + (1.0 - combined_start) * fraction
+                # Forward-speed curriculum: start below the previous stage's command
+                # so a warm start is never instantly asked for out-of-distribution
+                # speeds that pin the wheel command at saturation (which removes the
+                # balance reserve and tips the robot). Ramps to the full range.
+                forward_start = float(self.schedule.get('forward_start_scale', 1.0))
+                forward_ramp = float(self.schedule.get('forward_ramp_env_steps', 0.0) or 0.0)
+                if self.training_curriculum and 0.0 <= forward_start < 1.0 and forward_ramp > 0.0:
+                    fraction = min(1.0, max(0.0, self.curriculum_steps / forward_ramp))
+                    target[0] *= forward_start + (1.0 - forward_start) * fraction
                 self.next_command_seconds = seconds + self.schedule['resample_seconds']
             self._new_command(target)
         fraction = np.clip((seconds-self.command_changed_seconds)/self.schedule['ramp_seconds'], 0., 1.)
@@ -155,6 +175,7 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
         idle = bool(np.max(np.abs(self.commands)) < 1e-8 and np.max(np.abs(self.command_target)) < 1e-8)
         if idle and not self.idle_hold:
             self._set_hold_reference()
+            self._stop_rate_damping = abs(float(self.ramp_start[1])) > 1e-6
         self.idle_hold = idle
 
     def reset(self, *, seed=None, options=None):
@@ -179,12 +200,103 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
         self.next_command_seconds = self.schedule['initial_stand_seconds']
         self.idle_hold = True
         self._set_hold_reference()
+        self.straight_heading = self.hold_heading
+        self._stop_rate_damping = False
+        self._creep_velocity = 0.
         return self._observation(), dict(simulation_only=True, reset_mode='standing', task='velocity_tracking')
 
     def step(self, action):
         executed_command = self.commands.copy()
         executed_idle = self.idle_hold
         changed = self.command_changed_seconds
+        # Stop-phase heading stabiliser: while idle, inject a proportional yaw
+        # correction from the measured heading error into the yaw action channel.
+        # The policy alone cannot null the slow heading drift that an unavoidable
+        # balancing asymmetry produces (same policy + tiny seed change -> radians
+        # of drift), but the robot does have in-place yaw authority, so a closed
+        # loop on heading_error removes the drift deterministically.
+        feedback = self.config['task'].get('stop_heading_feedback', {})
+        if executed_idle and feedback.get('enabled', False) and self.wheel_command_layout == 'v_yaw':
+            _, heading_error = self._hold_errors()
+            gain = float(feedback.get('gain', 0.6))
+            limit = float(feedback.get('limit', 0.4))
+            correction = -gain * heading_error
+            # Derivative (yaw-rate) term: after stopping from a turn the heading
+            # error can already be small while the body still rotates, which the
+            # proportional term does not oppose (stop-window yaw rate ~0.24 rad/s
+            # vs the 0.2 limit). Damping the measured yaw rate nulls that residual.
+            # Only enable it when the stop follows a turn: the damping term injects
+            # wheel corrections that add a tiny creep to an otherwise clean idle,
+            # which pushed the idle-displacement metric over its limit.
+            rate_gain = float(feedback.get('rate_gain', 0.0))
+            if rate_gain > 0.0 and getattr(self, '_stop_rate_damping', False):
+                angular, _, _ = self._kinematics()
+                rate_limit = float(feedback.get('rate_limit', 0.1))
+                correction += float(np.clip(-rate_gain * float(angular[2]),
+                                            -rate_limit, rate_limit))
+            correction = float(np.clip(correction, -limit, limit))
+            action = np.asarray(action, dtype=np.float64).copy()
+            action[5] = float(np.clip(action[5] + correction, -1.0, 1.0))
+        # Commanded-turn yaw-rate stabiliser: the residual branch under-tracks the
+        # full 2 rad/s command on some initial states (yaw RMSE ~0.3 vs the 0.2
+        # limit). A bounded proportional correction on the measured body yaw rate
+        # closes the steady-state gap without touching straight/idle handling.
+        yaw_rate = self.config['task'].get('yaw_rate_feedback', {})
+        if (yaw_rate.get('enabled', False) and self.wheel_command_layout == 'v_yaw'
+                and abs(float(executed_command[1])) > 1e-6
+                and abs(float(executed_command[0])) <= float(yaw_rate.get('max_forward_m_s', 3.0))):
+            angular, _, _ = self._kinematics()
+            gain = float(yaw_rate.get('gain', 0.1))
+            limit = float(yaw_rate.get('limit', 0.05))
+            correction = float(np.clip(gain * (float(executed_command[1]) - float(angular[2])),
+                                       -limit, limit))
+            action = np.asarray(action, dtype=np.float64).copy()
+            action[5] = float(np.clip(action[5] + correction, -1.0, 1.0))
+        # Stop-phase station keeping, two optional outer loops on the forward channel:
+        # a proportional term on body-frame longitudinal displacement and a (filtered)
+        # damping term on body-forward speed. The balancing controller leaves a
+        # 1-2 cm/s creep after stopping, which integrates past the 0.1 m hold limit;
+        # these loops try to null it without fighting the pitch controller.
+        if executed_idle and self.wheel_command_layout == 'v_yaw':
+            position = self.config['task'].get('stop_position_feedback', {})
+            if position.get('enabled', False):
+                displacement, _ = self._hold_errors()
+                local = self._rotation().T @ np.r_[displacement, 0.]
+                gain = float(position.get('gain', 0.1))
+                limit = float(position.get('limit', 0.01))
+                correction = float(np.clip(-gain * float(local[0]), -limit, limit))
+                action = np.asarray(action, dtype=np.float64).copy()
+                action[4] = float(np.clip(action[4] + correction, -1.0, 1.0))
+            velocity = self.config['task'].get('stop_velocity_feedback', {})
+            if velocity.get('enabled', False):
+                _, linear, _ = self._kinematics()
+                alpha = float(velocity.get('filter', 0.05))
+                self._creep_velocity = ((1.0 - alpha) * self._creep_velocity
+                                        + alpha * float(linear[0]))
+                gain = float(velocity.get('gain', 0.4))
+                limit = float(velocity.get('limit', 0.01))
+                correction = float(np.clip(-gain * self._creep_velocity, -limit, limit))
+                action = np.asarray(action, dtype=np.float64).copy()
+                action[4] = float(np.clip(action[4] + correction, -1.0, 1.0))
+        # Straight-line heading stabiliser: with a zero-yaw motion command the
+        # robot must keep its heading, but the frozen parent actor carries a small
+        # turning bias at speed (measured ~0.2 rad/s while driving straight), which
+        # is above the yaw acceptance margin. Same deterministic closed loop as the
+        # stop hold, anchored at the heading when the straight command started.
+        straight = self.config['task'].get('straight_heading_feedback', {})
+        if (not executed_idle and straight.get('enabled', False)
+                and self.wheel_command_layout == 'v_yaw'
+                and abs(float(executed_command[1])) <= 1e-6
+                and abs(float(executed_command[0])) > 1e-6):
+            rotation = self._rotation()
+            heading = float(np.arctan2(rotation[1, 0], rotation[0, 0]))
+            heading_error = float(np.arctan2(np.sin(heading - self.straight_heading),
+                                             np.cos(heading - self.straight_heading)))
+            gain = float(straight.get('gain', 0.5))
+            limit = float(straight.get('limit', 0.15))
+            correction = float(np.clip(-gain * heading_error, -limit, limit))
+            action = np.asarray(action, dtype=np.float64).copy()
+            action[5] = float(np.clip(action[5] + correction, -1.0, 1.0))
         _, reward, done, truncated, info = super().step(self._bootstrap_action(action))
         angular, linear, _ = self._kinematics()
         task, weights = self.config['task'], self.config['reward']
@@ -245,6 +357,18 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
             displacement, heading = self._hold_errors()
             terms['position_hold'] = float(np.exp(-np.sum(displacement**2)/task['position_sigma_m']**2)) * weights['position_hold']
             terms['heading_hold'] = float(np.exp(-(heading/task['heading_sigma_rad'])**2)) * weights['heading_hold']
+            # Linear stop-phase heading penalty. The exponential heading_hold
+            # kernel collapses to ~0 (no gradient) once the heading drifts past
+            # a few sigma, so a stop-phase heading that has swung tens of
+            # degrees gets no pull-back signal. A linear term keeps a constant
+            # recovery gradient, the same fix as yaw_linear for the motion phase.
+            terms['heading_linear'] = -float(weights.get('heading_linear', 0.0)) * abs(heading)
+            # Stop-phase planar speed penalty: the robot was "stopping" by
+            # oscillating forward/back (equal same-sign wheel commands), which
+            # left position ~unchanged but let the heading drift tens of degrees.
+            # Penalizing planar speed forces a true standstill instead of jitter,
+            # attacking the root cause of the stop-phase heading drift.
+            terms['velocity_hold'] = -float(weights.get('velocity_hold', 0.0)) * float(np.linalg.norm(linear[:2]))
         adjustment = sum(terms.values()) - previous_sum
         reward += adjustment
         self._total_reward += adjustment

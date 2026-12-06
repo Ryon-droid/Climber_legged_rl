@@ -357,7 +357,16 @@ class ClimberMujocoEnv(gym.Env):
             wheel_actions = np.clip([limited_common - differential,
                                      limited_common + differential], -1., 1.)
         self.observed_wheel_actions[:] = wheel_actions
-        target_wheels = wheel_actions * self.control["wheel_action_scale_rad_s"] * self.wheel_action_sign
+        wheel_scale = float(self.control["wheel_action_scale_rad_s"])
+        scale_start = self.control.get("wheel_action_scale_start_rad_s")
+        scale_ramp = float(self.control.get("wheel_action_scale_ramp_env_steps", 0.0) or 0.0)
+        if scale_start is not None and scale_ramp > 0.0 and getattr(self, 'training_curriculum', False):
+            # Anneal the wheel action scale from the parent stage's value up to the
+            # target: warm-start stays continuous yet the speed ceiling opens up as
+            # training proceeds (avoids a permanent cap that saturates and tips over).
+            frac = min(1.0, max(0.0, float(getattr(self, 'curriculum_steps', 0)) / scale_ramp))
+            wheel_scale = float(scale_start) + (wheel_scale - float(scale_start)) * frac
+        target_wheels = wheel_actions * wheel_scale * self.wheel_action_sign
         if self.push.enabled:
             self.data.xfrc_applied[self.base_id, :] = 0.
             self.data.xfrc_applied[self.base_id, :3] = self._push_force()

@@ -737,12 +737,20 @@ def load_warm_start(checkpoint, vector, settings, device, seed):
             raise ValueError('Yaw residual warm start requires unchanged 36-input/six-action spaces')
         residual = settings['yaw_residual']
         if isinstance(previous.policy, YawResidualPolicy):
-            # Warm start from a trained residual checkpoint: the branch weights come
-            # through the state copy below, and the runtime limit must not change.
-            if float(residual.get('residual_limit', 0.3)) != float(previous.policy.yaw_residual_limit):
-                raise ValueError('Yaw residual limit must match the warm start checkpoint: '
-                                 + str(previous.policy.yaw_residual_limit))
-            kwargs = dict(previous.policy_kwargs)
+            # Warm start from a trained residual checkpoint. If the configured bound
+            # differs, rescale the branch's output layer by old/new so the residual
+            # magnitude is continuous at load, then adopt the new bound so the
+            # teacher can grow the yaw authority further during training.
+            prev_limit = float(previous.policy.yaw_residual_limit)
+            new_limit = float(residual.get('residual_limit', prev_limit))
+            if not np.isfinite(new_limit) or new_limit <= 0:
+                raise ValueError('Invalid yaw residual limit: ' + str(new_limit))
+            if new_limit != prev_limit:
+                with torch.no_grad():
+                    layer = previous.policy.yaw_residual_net[-1]
+                    layer.weight.mul_(prev_limit / new_limit)
+                    layer.bias.mul_(prev_limit / new_limit)
+            kwargs = dict(previous.policy_kwargs, yaw_residual_limit=new_limit)
         else:
             kwargs = dict(previous.policy_kwargs,
                           yaw_residual_hidden_dims=residual.get('hidden_dims', [32]),
@@ -1002,6 +1010,38 @@ def train(config_path,total_steps=None,num_envs=None,device="cpu",run_name=None,
                 weight[5] = 0.5 * (w_right - w_left)
                 bias[5] = 0.5 * (b_right - b_left)
             metadata['wheel_channel_warm_start']='left/right output rows remapped to v/yaw'
+        if settings.get('remap_wheel_scale_warm_start', False):
+            # Exact reparameterization across a wheel action-scale change: the action
+            # -> wheel-target mapping is a * scale, so rescaling the wheel rows of the
+            # parent's output by parent_scale/current_scale keeps the commanded wheel
+            # speed continuous at load. Without this a higher scale silently amplifies
+            # every wheel command (e.g. 16->28 = +75%) and the warm-started policy falls.
+            parent_dir = (warm_start.parent.parent if warm_start.parent.name in ('checkpoints', 'best')
+                          else warm_start.parent)
+            parent_cfg_path = parent_dir / 'config.yaml'
+            prev_scale = current_scale = None
+            if parent_cfg_path.is_file():
+                prev_scale = yaml.safe_load(parent_cfg_path.read_text()).get('control', {}).get('wheel_action_scale_rad_s')
+            current_scale = config.get('control', {}).get('wheel_action_scale_rad_s')
+            if (prev_scale is not None and current_scale is not None
+                    and float(current_scale) > 0 and not np.isclose(float(prev_scale), float(current_scale))):
+                ratio = float(prev_scale) / float(current_scale)
+                # The parent ratio preserves the old wheel-speed ceiling; if that
+                # ceiling sits below this stage's commanded speed the wheels saturate
+                # and the robot tips. Raise it just enough to clear the command range
+                # (with margin) while keeping the action scale consistent.
+                cmd_range = config.get('task', {}).get('command_forward_m_s')
+                radius = config.get('physics', {}).get('wheel_radius_m')
+                if cmd_range and radius:
+                    cmd_max = max(abs(float(x)) for x in cmd_range)
+                    floor = cmd_max / (float(current_scale) * float(radius)) * 1.15
+                    ratio = min(max(ratio, floor), 1.0)
+                with torch.no_grad():
+                    model.policy.action_net.weight[4:6].mul_(ratio)
+                    model.policy.action_net.bias[4:6].mul_(ratio)
+                metadata['wheel_action_scale_warm_start'] = dict(
+                    parent_scale=float(prev_scale), current_scale=float(current_scale), ratio=ratio,
+                    note='Wheel output rows rescaled so commanded wheel speed is continuous across the scale change')
         metadata['warm_start_checkpoint']=str(warm_start)
         metadata['parent_timesteps']=parent_steps
         metadata['warm_start_checkpoint_sha256']=hashlib.sha256(warm_start.read_bytes()).hexdigest()

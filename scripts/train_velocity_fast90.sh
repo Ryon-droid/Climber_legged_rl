@@ -5,7 +5,7 @@
 # randomization; push stages widen it before adding 40/70/90 N impulses.
 set -euo pipefail
 CLIMBER_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-CLIMBER_PYTHON="${CLIMBER_PYTHON:-$HOME/.venvs/climber_rl/bin/python}"
+CLIMBER_PYTHON="${CLIMBER_PYTHON:-$HOME/.venvs/climber_rl_20261104/bin/python}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
 cd "$CLIMBER_ROOT"
 
@@ -33,6 +33,9 @@ with open(src) as handle:
     cfg = yaml.safe_load(handle)
 cfg["control"]["wheel_action_scale_rad_s"] = scale
 cfg["control"]["wheel_speed_limit_rad_s"] = 45.0
+# residual_limit 与 scale 反比：保持偏航轮差速(residual_limit*scale)跨 stage 一致。
+# 否则 scale 增大后同一 residual 输出产生更大偏航，破坏 speed_11(scale28) 标定。
+cfg["training"].setdefault("yaw_residual", {})["residual_limit"] = round(0.45 * 28.0 / scale, 4)
 cfg["task"]["command_forward_m_s"] = [-cmd, cmd]
 cfg["task"]["command_yaw_rad_s"] = [-2.0, 2.0]
 cfg["task"]["velocity_commands"]["ramp_seconds"] = max(3.0, cmd)
@@ -80,11 +83,12 @@ PY
   echo "$final"
 }
 
-S2="$(run_stage speed_11 28.0 1.1 1200000 "$PARENT" 0 0 | tail -n 1)"
-S3="$(run_stage speed_16 40.0 1.6 1600000 "$S2" 0 0 | tail -n 1)"
-S4="$(run_stage speed_20 50.0 2.0 2000000 "$S3" 0 0 | tail -n 1)"
-P1="$(run_stage push_40 50.0 2.0 800000 "$S4" 40 0.5 | tail -n 1)"
-P2="$(run_stage push_70 50.0 2.0 1200000 "$P1" 70 0.75 | tail -n 1)"
-P3="$(run_stage push_90 50.0 2.0 2400000 "$P2" 90 0.9 | tail -n 1)"
+# 已固化 2.1m/s 模型（consolidated/climber_2p1mps）；从它带停止航向闭环修正重训，
+# 让策略适配修正、收紧运动段 yaw 跟踪
+S3="outputs/consolidated/climber_2p1mps/climber_100000_steps.zip"
+S4="$(run_stage speed_21 50.0 2.1 300000 "$S3" 0 0 | tail -n 1)"
+P1="$(run_stage push_40 50.0 2.1 400000 "$S4" 40 0.5 | tail -n 1)"
+P2="$(run_stage push_70 50.0 2.1 400000 "$P1" 70 0.75 | tail -n 1)"
+P3="$(run_stage push_90 50.0 2.1 600000 "$P2" 90 0.9 | tail -n 1)"
 echo "$P3" > "$OUT/final_policy_path.txt"
 echo "DONE ${P3}"
