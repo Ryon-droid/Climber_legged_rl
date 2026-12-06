@@ -21,6 +21,7 @@ control:
   - right_link 3_joint
   wheel_kv: 0.5
   wheel_speed_limit_rad_s: 45.0
+  wheel_command_slew_limit: 0.02
   wheel_torque_limit_Nm: 4.9
 experiment:
   approximation_notes:
@@ -278,6 +279,13 @@ task:
     gain: 0.15
     limit: 0.1
     max_forward_m_s: 3.0
+  yaw_turn_controller:
+    enabled: true
+    feedforward: 0.09
+    gain: 0.3
+    limit: 0.15
+    max_action: 0.25
+    max_forward_m_s: 0.2
   episode_seconds: 30.0
   heading_sigma_rad: 0.08726646259971647
   linear_tracking_sigma_m_s: 0.12

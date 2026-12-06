@@ -252,11 +252,28 @@ class ClimberVelocityEnv(ClimberMujocoEnv):
                                        -limit, limit))
             action = np.asarray(action, dtype=np.float64).copy()
             action[5] = float(np.clip(action[5] + correction, -1.0, 1.0))
-        # Stop-phase station keeping, two optional outer loops on the forward channel:
-        # a proportional term on body-frame longitudinal displacement and a (filtered)
-        # damping term on body-forward speed. The balancing controller leaves a
-        # 1-2 cm/s creep after stopping, which integrates past the 0.1 m hold limit;
-        # these loops try to null it without fighting the pitch controller.
+        # In-place turn controller: the residual branch saturates for small yaw
+        # commands (measured a5 ~= constant for 0.5..2 rad/s), so low-speed turns
+        # over-rotate. For near-zero forward commands replace the yaw channel with
+        # a calibrated feed-forward plus rate feedback loop.
+        turn = self.config['task'].get('yaw_turn_controller', {})
+        if (turn.get('enabled', False) and self.wheel_command_layout == 'v_yaw'
+                and abs(float(executed_command[1])) > 0.05
+                and abs(float(executed_command[0])) <= float(turn.get('max_forward_m_s', 0.2))):
+            angular, _, _ = self._kinematics()
+            feedforward = float(turn.get('feedforward', 0.09)) * float(executed_command[1])
+            gain = float(turn.get('gain', 0.3))
+            limit = float(turn.get('limit', 0.15))
+            feedback = float(np.clip(gain * (float(executed_command[1]) - float(angular[2])),
+                                     -limit, limit))
+            maximum = float(turn.get('max_action', 0.25))
+            action = np.asarray(action, dtype=np.float64).copy()
+            action[5] = float(np.clip(feedforward + feedback, -maximum, maximum))
+        # Stop-phase station keeping: a proportional term on body-frame longitudinal
+        # displacement and a (filtered) damping term on body-forward speed. The balancing
+        # controller leaves a 1-2 cm/s creep after stopping, which integrates past the
+        # 0.1 m hold limit; these loops try to null it without fighting the pitch
+        # controller.
         if executed_idle and self.wheel_command_layout == 'v_yaw':
             position = self.config['task'].get('stop_position_feedback', {})
             if position.get('enabled', False):
