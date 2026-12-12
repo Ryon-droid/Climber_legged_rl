@@ -1,141 +1,101 @@
-# Climber_legged_rl
+# Climber 2.0 轮腿强化学习工程 (`climber_rl`)
 
-> **速度估计第十三轮已完成：**245760 步，best 仍为起始 actor；新种子无扰站姿/站姿安排推扰各 19/20，固定起身/起身后受推各 20/20，旧难例仍 0/3。第十四轮降低 PPO 学习率、增加成功轨迹回放，使用 `--variant estimator_round14`，正式尚未启动。见 [第十三轮评估与第十四轮指令](docs/速度估计第十三轮评估与第十四轮训练.md)。下方为历史记录。
+本项目基于复旦大学星云 EGA 战队开源的 `fudan_rl_wheel_leg` (`plane/` 分支) 的 **Isaac Gym + `rsl_rl` (`ActorCriticSequence`)** 训练框架，针对 **Climber** 轮腿机器人完成物理参数对齐、闭链等效动力学嵌入（2R 虚拟功 + 450 N 气弹簧 + 8009P 热峰值限幅）以及闭链 MuJoCo `sim2sim` 验证链条。
 
-> **速度估计第十二轮已完成：**245760 步；独立复测无扰站姿 19/20、固定起身 20/20、站姿受推和起身后受推各 19/20，三个旧难例仍失败。第十三轮从本轮 200000 步继续，延长成功恢复轨迹至稳定尾段，使用 `--variant estimator_round13`，正式尚未启动。见 [第十二轮评估与第十三轮指令](docs/速度估计第十二轮评估与第十三轮训练.md)。下方为历史记录。
+---
 
-> **速度估计第十一轮已完成：**245760 步，best 仍是父 actor；新种子无扰站立/起身、站姿受推各 20/20，起身后受推 19/20，旧难例仍失败。第十二轮增加稳定与恢复成功轨迹的训练期回放，使用 `--variant estimator_round12`，正式尚未启动。见 [第十一轮评估与第十二轮指令](docs/速度估计第十一轮评估与第十二轮训练.md)。下方为历史记录。
+## 1. 核心架构设计（路线 A：Isaac Gym 内嵌闭链等效，部署免补偿）
 
-> **速度估计第十轮已完成：**401408 步，best 保留第 0 步父 actor。新种子 best 无扰站姿 19/20、起身 20/20、受推站姿 18/20、起身后受推 17/20；120000 步通过三个旧难例，但站稳退化，继续采用 best。第十一轮收紧更新、提高普通站姿占比并加入新尾部初态，使用 `--variant estimator_round11`，正式尚未启动。见 [第十轮评估与第十一轮指令](docs/速度估计第十轮评估与第十一轮训练.md)。下方为历史记录。
+- **网络结构与算法**：沿用复旦 `ActorCriticSequence`（`Actor [128, 64, 32]` + `Critic [256, 128, 64]` + 5 帧历史 `Encoder [128, 64] -> 3 维 latent`，ELU 激活）+ 特权信息非对称 PPO（观测 25 维、特权观测 141 维、历史 125 维、动作 6 维）。
+- **物理与控制空间对齐**：
+  - Isaac Gym (PhysX) 使用底盘坐标系对齐后的 2R 串联代理 URDF（`resources/robots/climber/urdf/climber_proxy_aligned.urdf`），确保机器人在平地复位时即处于水平姿态（`+X` 向前、`+Y` 向左、`+Z` 向上）。
+  - 策略 **直接观测并控制实机同轴 4 台 8009P + 2 台 3508 轮毂电机**：
+    `[left_link1_joint (q1_L), left_link_rear_1_joint (q4_L), left_link_3_joint (W_L), right_link1_joint (q1_R), right_rear_link1_joint (q4_R), right_link_3_joint (W_R)]`。
+  - 环境内部利用 GPU 向量化多项式（`closure_map.json` 与 `proxy_gravity_comp.json`）在每个物理子步完成 `(q1, q4) <-> (q1, q2)` 与虚拟功力矩映射，并自动叠加 **450 N 气弹簧等效膝关节力矩** 与 **重力残差补偿**。
+  - **优点**：在闭链 MuJoCo (`climber_closed.xml`) 与实机 STM32 部署时，策略输出的 PD 目标可直接发给 8009P / 3508，**无需在线求解闭链雅可比或人工扣除 450 N 气弹簧**。
 
-> **速度估计第九轮已完成：**245760 步，采用 80000 步 best；新种子配对父模型/best/final 无扰站姿/起身、站姿受推各 20/20，起身后受推 19/20，三个已知难例仍失败。第十轮加大动作探索和更新预算，保持 2–15 N，使用 `--variant estimator_round10`，正式尚未启动。见 [第九轮评估与第十轮指令](docs/速度估计第九轮评估与第十轮训练.md)。下方为历史记录。
+---
 
-> **速度估计第八轮已完成：**245760 步，best 仍为第 0 步父策略；新种子无扰站姿/起身、站姿受推各 20/20，起身后受推 19/20，三个已知难例仍失败。第九轮改动作/价值网络分别裁剪梯度，保持保守探索和 2–15 N 推力。使用 `--variant estimator_round9`，正式尚未启动。见 [第八轮评估与第九轮指令](docs/速度估计第八轮评估与第九轮训练.md)。下方为历史记录。
+## 2. Climber 已核实物理参数（提取自 `Climber_legged_rl`）
 
-> **速度估计第七轮已完成：**245760 步，采用 160000 步 best；父模型、best、final 的新种子无扰站姿/起身各 20/20，受推站姿 19/20、起身后受推 17/20，已知难例仍失败。第八轮混合缩小初态与完整难例，使用 `--variant estimator_round8`；正式尚未启动。见 [第七轮评估与第八轮训练指令](docs/速度估计第七轮评估与第八轮训练.md)。下方为历史记录。
+| 参数项 | 数值 | 备注 |
+|---|---|---|
+| 整机总质量 | `16.463457 kg` | `base=12.7 kg`，`link2=0.89 kg`，轮组件 `0.54 kg/侧` |
+| 轮半径 / 轮距 | `0.056 m` (名义) / `0.4216 m` | 半轮距 `0.2108 m` |
+| 站立基准姿态 | `q1 = -0.256218 rad`, `q4 = -0.656712 rad` (`q2 = -0.196419 rad`) | 电机轴中点到轮心侧视距离 `0.135 m`，底盘原点高度 `~0.153 m` |
+| 闭链工作区间 | `q2 ∈ [-0.75, 0.16] rad` | 对应机身高度约 `0.13 – 0.22 m` |
+| 气弹簧规格 | `450 N` 恒力推力 | 有效行程 `155 – 208 mm` (`53 mm`)；训练随机化 `±10%` |
+| 腿部电机 (8009P × 4) | 额定 `20 N·m`，短时峰值 `40 N·m`，限速 `15 rad/s` | I²t 热窗口 `0.6 s`（40 N·m），冷却时间 `2.4 s`；超 20 N·m 软惩罚 |
+| 轮毂电机 (3508 × 2) | 限幅 `4.9 N·m`，限速 `45 rad/s` | 减速比 `268:17` |
+| 控制频率与 PD | 仿真 `200 Hz` (`dt=0.005`), 策略 `100 Hz` (`decimation=2`) | `leg_kp=40.0, leg_kd=1.5, wheel_kv=0.3`；`pos_scale=0.5, vel_scale=15.0` |
+| 关节阻尼与转子惯量 | `armature`: hip `0.004`, knee `0.0062`, wheel `0.002` | `damping`: hip `0.1`, knee `0.2`, wheel `0.05` |
 
-> **速度估计第六轮已完成：**401408 步，采用 180000 步 best；父模型、best 和 final 的新种子四组均 20/20，困难站姿和约 14 N 推扰仍失败。第七轮新增倾角及倾倒角速度恢复奖励，继续冻结起身和估计器，使用 `--variant estimator_round7`；正式尚未启动。见 [第六轮评估与第七轮训练指令](docs/速度估计第六轮评估与第七轮训练.md)。下方为历史记录。
+---
 
-> **速度估计第五轮已完成（2026-11-01）：**204800 步，采用 20000 步 best；新种子起身/站姿、无扰/受推四组均 20/20，与父模型相同，两个已知难例仍失败。第六轮提高困难样例采样和更新预算，继续冻结起身及估计器，使用 `--variant estimator_round6`；正式尚未启动。见 [第五轮评估与第六轮训练指令](docs/速度估计第五轮评估与第六轮训练.md)。下方为历史记录。
+## 3. GPU 训练服务器安装与运行指南
 
-> **速度估计第四轮已完成：**122880 步，best 仍为父策略；新种子站姿无扰/受推各 19/20、固定起身两项各 20/20，已知约 14 N 推扰仍失败。第五轮延长奖励回传和 rollout、减小学习率、增加探索，并纳入新失败站姿，使用 `--variant estimator_round5`；正式尚未启动。见 [第四轮评估与第五轮训练指令](docs/速度估计第四轮评估与第五轮训练.md)。下方为历史记录。
+### 3.1 环境准备（Ubuntu + NVIDIA GPU）
 
-> **速度估计第三轮已完成：**122880 步，best 仍是第 0 步父策略；新种子站稳/起身/两组受推均 20/20，final 站姿退化。第四轮从 best 加入已知失败推扰采样及恢复奖励，继续冻结起身和估计器，使用 `--variant estimator_round4`，正式尚未启动。见 [第三轮评估与第四轮训练指令](docs/速度估计第三轮评估与第四轮训练.md)。下方为历史记录。
+```bash
+conda create -n climber_rl python=3.8 -y
+conda activate climber_rl
 
-> **速度估计第二轮已完成：**200704 步，独立复测 best 的无推扰站姿/固定起身、站姿受推/起身后受推均 20/20；final 后期退化，已知约 14 N 的受推失败样例仍未解决。第三轮采用 20000 步 best，同时冻结起身和估计器，使用 `--variant estimator_round3`。见 [评估与第三轮训练指令](docs/速度估计第二轮评估与第三轮训练.md)。下方为历史记录。
+# 1. 安装 CUDA 版 PyTorch 与 Isaac Gym Preview 4
+cd ~/isaacgym/python && pip install -e .
 
-> **速度估计第一轮已完成：**122880 步；best 独立复测无推扰站姿/固定趴姿起身各 20/20，受推站姿 19/20、起身后受推 20/20，起身约 2.09 s。final 起身后偏航超标，下一轮从 best 巩固，使用 `--variant estimator_round2`。配置和指令见 [第一轮评估与第二轮训练](docs/速度估计第一轮评估与第二轮训练.md)。下方为历史记录。
-
-> **新增可选实验：**已接入速度估计器和 MuJoCo Warp CUDA 物理，支持训练、独立评估、回放及导出。估计器验证 RMSE 约 0.0056 m/s，但候选仍需重新学习起身；GPU 目前实测慢于 CPU 多进程，暂不推荐替换正式训练。命令与结果见 [GPU物理与速度估计器](docs/GPU物理与速度估计器.md)。下方为历史记录。
-
-> **第22轮完成（2026-10-31 18:51）：**122880步，独立无扰/受推起身各20/20、站姿两项18/20，父模型同样；训练困难组仍2/12。第23轮准备冻结起身分支、专练站稳分支，保持单模型文件及5 cm、2–15 N目标。训练 `bash scripts/train_getup_round23.sh`，正式未启动。见[评估、困难初态图和第23轮设置](docs/第二十二轮评估与第二十三轮分支站稳.md)。以下为历史状态。
-
-> **第21轮完成（2026-10-31 18:15）：**200704步，best起身2.48秒、偏移20.22 mm；独立无扰/受推起身各20/20，站姿两项各14/20，与父模型相同；训练困难组仍2/12。第22轮增加困难组选模、对被起身保护拒绝的更新尝试缩小幅度，并增加轮子探索，保持5 cm及2–15 N。训练 `bash scripts/train_getup_round22.sh`，正式未启动。见[评估与配置](docs/第二十一轮评估与第二十二轮站姿更新.md)。以下为历史状态。
-
-> **第20轮距离课程全部完成（2026-10-31）：**三阶段共307200步，晋级通过；新种子配对无扰/受推起身各20/20，随机站姿两项各14/20，与父模型相同，困难站姿仍会触地。下一轮优先站姿泛化，保持5 cm及2–15 N：`bash scripts/train_getup_round21.sh`，正式未启动。详见[第20轮评估与第21轮站稳训练](docs/第二十轮评估与第二十一轮站稳训练.md)。以下为历史状态。
-
-> **第19轮完成（2026-10-31 16:41，北京时间）：**200704步，独立无扰起身/站姿各20/20；2–15 N混合强制推扰起身20/20、站姿19/20。best仍是父actor，无学习增益证据。第20轮20→10→5 cm课程已启动，勿重复运行。回放 `bash scripts/play_getup_round19.sh --push-episode-probability 0`；详见[第19轮评估与距离课程进度](docs/第十九轮评估与距离课程进度.md)。以下为历史状态。
-
-> **站稳位置课程（2026-10-31）：**后续训练改为20→10→5 cm，位置奖励同步收紧，达标才晋级，并单独记录原始5 cm复测。第19轮正在运行，本次未中断或热改；结束后运行 `bash scripts/train_getup_distance_curriculum.sh`。详见[站稳距离分阶段训练](docs/站稳距离分阶段训练.md)。
-
-> **第18轮完成（2026-10-31 16:15，北京时间）：**241664步，best仍为第0步父actor。独立无扰起身20/20、站姿17/20，8–40 N强制推扰起身3/20、站姿4/20，未学好强推恢复；暂不继续加力。第19轮改2–15 N多方向桥接恢复训练，命令 `bash scripts/train_getup_round19.sh`；当前MuJoCo `bash scripts/play_getup_round18.sh --push-episode-probability 0`，正式第19轮未启动。详见[第18轮评估与第19轮恢复训练](docs/第十八轮评估与第十九轮抗扰恢复训练.md)。下方为历史记录。
-
-> **第17轮完成（2026-10-31 16:01，北京时间）：**best独立固定起身20/20、站姿18/20；强制轻推起身20/20、站姿18/20，父模型配对成功率相同。best起身2.37秒、偏移18.71 mm，final偏移44.57 mm，采用best。第18轮多方向加力已启动，勿重复运行；见[本轮评估与训练进度](docs/第十七轮评估与第十八轮训练状态.md)。下方为历史记录。
-
-> **起身第十六轮完成（2026-10-31 15:14，北京时间）：**122880步，best新种子起身20/20、站姿20/20，配对父模型站姿同为20/20；起身偏移43.24→21.68 mm，历史困难站姿仍失败。轻推起身20/20、站姿19/20。下一轮25%回合加入2–5 N轻推，训练 bash scripts/train_getup_round17.sh；本轮仿真 bash scripts/play_getup_round16.sh，正式下一轮未启动。详见[第十六轮评估与第十七轮轻推扰训练](docs/起身第十六轮评估与第十七轮轻推扰训练.md)。下方为历史记录。
-
-> **起身第十五轮完成（2026-10-30 00:42，北京时间）：**122880 步，best/final 独立起身20/20、站姿19/20；配对父模型站姿同为19/20，历史三个困难站姿仍失败。best 2.55秒达到判定、偏移43.24 mm，单次60秒起身通过。下一轮明确抽样历史失败站姿，训练 `bash scripts/train_getup_round16.sh`，本轮仿真 `bash scripts/play_getup_round15.sh`；正式下一轮未启动。见[第十五轮质量与第十六轮命令](docs/起身第十五轮评估与第十六轮困难站姿训练.md)。下方为历史记录。
-
-> **起身第十四轮完成（2026-10-30 00:10，北京时间）：**122880 步，best/final 独立固定起身均20/20、站姿均17/20，配对父模型站姿也是17/20。best 2.62秒达到判定、末态偏移43.50 mm，另一次起身至60秒通过；站稳仍有短板。下一轮从本轮best练站稳65%/起身35%，训练 `bash scripts/train_getup_round15.sh`，本轮仿真 `bash scripts/play_getup_round14.sh`；正式下一轮未启动。见[第十四轮质量与第十五轮命令](docs/起身第十四轮评估与第十五轮站稳巩固.md)。下方为历史记录。
-
-> **起身第十三轮完成（2026-10-29 23:32，北京时间）：**122880 步。本轮 best 独立固定趴姿 20/20、站姿 18/20，3.16 秒达到判定，另一次 60 秒通过；final 起身 0/20，站姿 18/20。best 位移 49.62 mm 余量过小，下一轮回到第十二轮 best，加成功轨迹回放和位置奖励，训练 `bash scripts/train_getup_round14.sh`，当前本轮仿真 `bash scripts/play_getup_round13.sh`；正式下一轮未启动。见[本轮评估与下一轮命令](docs/起身第十三轮评估与第十四轮轨迹巩固.md)。下方为历史记录。
-
-> **起身第十二轮完成（2026-10-29 22:53，北京时间）：**200704 步。best/final 独立复测均固定趴姿起身 20/20、站姿 20/20；best 约 2.7 秒达到站稳判定，另一次起身后保持至 60 秒通过。固定趴姿是确定性重复，最终偏移约 46.31 mm，仍需巩固。下一轮 `bash scripts/train_getup_round13.sh`，当前 MuJoCo `bash scripts/play_getup_round12.sh`；正式下一轮未启动。见[本轮评估与第十三轮指令](docs/起身第十二轮评估与第十三轮巩固训练.md)。下方为历史记录。
-
-> **下一轮切回起身（2026-10-29）：**移动第四轮503808步完成，独立best/final均站满21/21、移动0/18。按用户授权使用计算376.21 mm单一趴姿（弹簧约220 mm），不以404.76 mm实测偏置约束本轮。纯策略起身训练`bash scripts/train_getup_max_spring.sh`，训练前回放`bash scripts/play_policy_getup_max_spring.sh`；正式训练未启动。见[移动评估与起身训练说明](docs/移动第四轮评估与计算趴姿起身训练.md)。
-
-> **移动第三轮已完成（2026-10-29 20:52，北京时间）：**503808步。独立复测final站满21/21、原地3/3，但移动0/18；best站满15/21、原地2/3，下一轮与当前回放改选final。第四轮`bash scripts/train_velocity_round4.sh`已准备、未正式启动，本轮仿真`bash scripts/play_velocity_round3.sh`。见[本轮质量与第四轮指令](docs/移动第三轮评估与第四轮训练.md)。
-
-> **提速轮已完成（2026-10-29 20:03，北京时间）：**503808步，best/final独立复测均原地3/3、移动0/18，尚未学会移动。第三轮已准备、未正式启动：`bash scripts/train_velocity_round3.sh`；本轮仿真`bash scripts/play_velocity_round2_fast.sh`。修正价值梯度对策略更新的抑制，速度仍为±0.30 m/s、±0.60 rad/s；见[评估与第三轮指令](docs/移动提速轮评估与第三轮训练.md)。
-
-> **移动首轮已评估（2026-10-29）：**503808步正常完成，best/final各21回合全程未倒，但零指令3/3、移动指令0/18，尚未学会移动。第二轮增加轮子探索、分开练直行/转向，入口 `bash scripts/train_velocity_round2.sh`；看本轮 `bash scripts/play_velocity_round1.sh`。见[评估与第二轮指令](docs/移动首轮评估与第二轮训练.md)。起身仍等待固定趴姿尺寸。
-
-> **当前改练移动（2026-10-29）：**第十一轮122880步已结束，final独立起身0/20、站姿19/20，best仍为父模型，无起身提升。按用户要求暂停起身等尺寸测量，已准备独立低速移动配置：前后±0.15 m/s、转向±0.3 rad/s、停车站稳，无推扰。训练 `bash scripts/train_velocity.sh`；正式训练后回放 `bash scripts/play_velocity.sh`。见[第十一轮评估与移动首轮训练](docs/第十一轮评估与移动首轮训练.md)。
-
-> **起身初态最新澄清：**实机只有一种固定趴姿，下一轮应只训练该实测初态。现有360/370/375 mm为历史仿真示例；固定尺寸确认前，`train_getup_ppo_replay.sh`已加启动检查，防止误启动三姿态训练。
-
-> **第十轮PPO已完成（2026-10-29）：**final独立起身14/20、站姿19/20，但370 mm初态全部失败，均衡初态覆盖仍只有2/3；best保留第0步父模型，没有证明提升。下一轮入口 `bash scripts/train_getup_ppo_replay.sh`，当前回放 `bash scripts/play_latest_getup.sh --rearward-offset-m 0.36`。三种趴姿是仿真后伸初态，并非三组实测尺寸；见[评估、趴姿解释和下一轮指令](docs/第十轮PPO评估与第十一轮示范回放.md)。
-
-> **175259轮已完成：**新示范训练未超过父模型，已核对保留权重的策略参数完全相同；当前已验证起身13/20、独立站姿17/20，370 mm趴姿仍偏移57 mm。下一轮改为小步PPO微调，入口 `bash scripts/train_getup_ppo_refine.sh`；见[最新评估和回放指令](docs/示范学习175259评估与PPO微调.md)。
-
-> **最新完成评估（2026-10-29，174527轮）：**纯模型起身20秒13/20、独立站姿17/20，360/375 mm姿态各一次60秒通过，370 mm仍因57 mm位移超限失败。下一轮入口改为 `bash scripts/train_balanced_imitation_getup.sh`，回放仍为 `bash scripts/play_imitation_getup.sh`。见[最新评估与指令](docs/示范学习174527评估与下一轮.md)。
-
-> **最新评估与训练（2026-10-29）：**第八轮全策略训练完成100.35万步，best站稳20/20、起身0/20，final两项0/20。成功轨迹示范预训练后，纯学生20秒复测起身14/20、站稳20/20；下一轮继续修正360 mm趴姿的位置偏差。训练入口 `bash scripts/train_imitation_getup.sh`，回放入口 `bash scripts/play_imitation_getup.sh`；见[评估、视频与第九轮示范学习](docs/第八轮全策略评估与第九轮示范学习.md)。
-
-> **2026-10-29 最新训练方向：全程由同一个策略控制。**从趴姿第一步到站稳均执行模型输出，已新增独立配置与入口 `bash scripts/train_full_policy_getup.sh`；见 [全程策略起身训练](docs/全程策略起身训练.md)。下方20/20为此前参考辅助方案的成绩，不代表新策略已学会起身。
-
-> **2026-10-29 当前起身结果：**MuJoCo 参考控制辅助起身、已有 PPO 接管站稳，完整趴姿 20 秒评估 20/20，三种趴姿各运行到 60 秒均通过；独立站姿初态 18/20。已确认关节输出额定 20、峰值 40 N·m。查看 [视频、验证报告与下一轮训练命令](docs/参考辅助起身验证.md)。以下较早的训练状态按历史记录理解。
-
-> **最新站姿尺寸：**135 mm 指每侧两电机轴心中点到轮心的侧视距离。旧“髋轮垂距135 mm”解释已撤销，已调整主体水平站姿、闭链求解和奖励；原水平训练已停止保存。见 [尺寸校正与预览](docs/135毫米中点距离校正.md)。
-
-> **2026-10-28 主体水平姿态修正：**此前将 CAD 根坐标当作主体参考导致斜立，旧站姿训练结论已撤回，原第二轮在 50 万步停止并保存。已依据主体安装板修正参考系，恢复 135 mm 髋轮垂距，38 项测试与动力学 smoke 通过；尚未启动新完整训练。查看 [正确姿态预览和重新训练命令](docs/主体水平姿态修正.md)。以下旧训练记录按历史理解。
-
-> **2026-10-28已启动CAD动力学训练：**浮动基座、重力、CAD地面碰撞、六电机和两侧标称450 N气弹簧力已接通，31项测试及零/随机动作检查通过。后台运行目标100万步，模型16.463457 kg；当前CAD可落地reset为320 mm髋轮垂距。查看进度运行 `python scripts/training_status.py`，完整命令与模型假设见 [CAD动力学训练](docs/CAD动力学训练.md)。
-
-> **2026-10-28质量更新：**以用户最新逐刚体质量为准：`base` 12.7 kg，左右轮部刚体各0.54 kg，左右`link2`各0.89 kg。这五项合计15.56 kg，旧总重/每侧总重约束已撤销。修正候选应用上述质量，其余18个刚体沿用未校准导出值时总计约16.463457 kg；这不是完整实测总重。质心与惯量仍待校准。
-
-> **2026-10-27：当前使用真实CAD模型路线。** scripts/train.py默认核验原始CAD/MJCF；动力学和运动未核实前不启动PPO。详见 [真实模型训练](docs/真实模型训练.md)。零位、方向、限幅独立记录在 [实机必测清单](docs/实机必测清单.md) 与 configs/robot/hardware_calibration.yaml。下文近似试训仅为历史实验。
-
-Climber_legged_rl 是轮腿机器人的强化学习训练仓库。现有一个可运行的 **MuJoCo＋PPO近似仿真站立实验**，用于验证闭链、控制、训练与评测流程；Isaac Lab任务和实机模型标定尚未完成。近似实验不代表实机可部署。
-
-## 目标技术栈
-
-- 仿真与任务：Isaac Sim + Isaac Lab
-- 向量化 PPO：RSL-RL
-- 后续验证：MuJoCo sim2sim
-- 策略导出与实机部署：STM32 / STM32Cube.AI，计划使用小型 float32 actor 经 ONNX 转换
-
-版本需与安装好的 Isaac Lab 匹配。请先不要在本仓库内固定 Isaac Sim、Isaac Lab、PyTorch 或 CUDA 版本；收到你的机器环境后再写入锁定文件。
-
-## 目录
-
-```text
-Climber_legged_rl/
-├── assets/robot/                 # 已导入旧候选USD；与新MJCF尚未核验同步
-├── configs/
-│   ├── robot/robot.yaml          # 机器人和执行器参数占位
-│   ├── env/flat.yaml             # 首个平地任务参数占位
-│   └── agent/ppo.yaml            # PPO 参数占位
-├── docs/                         # 建模、训练、sim2sim、部署说明
-├── scripts/                      # MuJoCo train/play/export；Isaac Lab仍待实现
-├── source/climber_legged_rl/     # Python 包和 Isaac Lab 任务
-├── sim2sim/                      # 原始MJCF、网格和历史导出
-├── deployment/                   # 实机策略接口，待控制链路信息
-└── tests/                        # 模型、观测动作和策略导出一致性检查
+# 2. 安装本项目
+cd /home/lsx/wheel_leg2.0/climber_rl
+pip install -e .
 ```
 
-当前已完成真实CAD气弹簧伸缩机构和左侧闭合锚点的独立修正候选，24点及101帧运动核验通过；见 [CAD修正结果](docs/CAD修正结果.md)。逐刚体物性和气弹簧曲线仍缺失，真实动力学训练尚未开始。
+### 3.2 第一阶段：平地运动训练（`climber` 任务）
 
-## 建设顺序
+```bash
+export PYTHONPATH=$PWD:$PYTHONPATH
+export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
 
-1. 模型运动核验：原始CAD关节、闭链、装配分支和真实站姿。
-2. 动力学修正和站立训练：逐刚体惯量、气弹簧、接触和六通道驱动。
-3. 板端输出一致性验证：观测、策略、控制环和限幅。
-4. 架空限力测试：实测零位、方向、反馈比例和停机。
-5. 带保护的落地测试：先原地站立，再扩展运动任务。
+# 从头训练
+python wheel_legged_gym/scripts/train.py --task=climber --headless
 
-## 开始训练
+# 指定 GPU / 并行环境数
+python wheel_legged_gym/scripts/train.py --task=climber --headless --num_envs=4096 --sim_device=cuda:0 --rl_device=cuda:0
 
-完整Isaac Lab路线仍需实现与验证：`assets/robot/climber.usdc`为旧候选资产，`sim2sim/climber_mjcf/robot.xml`为保留的原始导出，两者不是已核实同步模型。
+# TensorBoard 查看曲线与热峰值统计（thermal_mean_heat, max_leg_torque_nm）
+tensorboard --logdir logs --port 8080
+```
 
-首轮独立实验见 [MuJoCo首轮试训](docs/MuJoCo首轮试训.md)：安装 `requirements-mujoco.txt`，先运行模型生成和smoke检查，再显式传入 `--allow-approximate-model` 训练。独立配置为 `configs/robot/mujoco_experiment.yaml`，生成模型位于 `outputs/`。质量分配、碰撞、气弹簧缺失、临时限幅和较低reset姿态均已标注；不要把试训策略或临时值直接用于实机。
+### 3.3 Isaac Gym 可视化测试（Play）
 
-## 实验记录要求
+```bash
+python wheel_legged_gym/scripts/play.py --task=climber --load_run=<运行目录名> --checkpoint=5000
+```
 
-每次训练保留配置快照、随机种子、代码提交号、训练日志、评测命令集和 checkpoint。大体积 checkpoint 不提交到 Git；发布时记录模型对应的配置和观测/动作接口版本。
+### 3.4 第二阶段：开启地形课程与推扰（进阶）
 
-## 待补项
+平地跑稳后，在 `wheel_legged_gym/envs/climber/climber_config.py` 中将以下两项打开，并用 `--resume` 接续训练：
+1. `terrain.mesh_type = "trimesh"`（已预配斜坡、台阶与离散障碍比例 `[0.2, 0.2, 0.2, 0.1, 0.2, 0.1]`）
+2. `domain_rand.push_robots = True`
 
-详见 [`docs/待补信息.md`](docs/待补信息.md)。
+---
 
-已选参数及开源依据见 [`docs/参考参数与STM32部署.md`](docs/参考参数与STM32部署.md)。其中试用控制增益和频率尚未通过物理仿真或板端验证。
+## 4. ONNX 导出与闭链 MuJoCo Sim2Sim
+
+```bash
+# 导出 ONNX 与同级 .interface.json 契约文件
+python export_onnx/export_onnx.py --load_run=<运行目录名> --checkpoint=5000 --out mujoco/climber_policy.onnx
+
+# 闭链 MuJoCo 交互验证（使用完整 23 刚体 + 6 闭链 + 450N 气弹簧模型）
+python mujoco/sim2sim_climber.py --onnx mujoco/climber_policy.onnx
+
+# 无模型零动作 PD 站立动力学验证（headless）
+python mujoco/sim2sim_climber.py --zero-policy --headless --steps 500
+```
+
+---
+
+## 5. 本地校验
+
+```bash
+python3 tools/build_aligned_urdf.py
+python3 -m unittest discover -s tests -v
+```

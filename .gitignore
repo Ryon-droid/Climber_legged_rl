@@ -1,15 +1,20 @@
+# Python caches & packaging
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
 .venv/
-venv/
-.idea/
-.vscode/
+
+# Training logs & weights
 logs/
 outputs/
-checkpoints/
 *.pt
-*.pth
 *.onnx
-*.jit
-*.usd.prev
+*.onnx.interface.json
+
+# OS / editor artifacts
+.DS_Store
