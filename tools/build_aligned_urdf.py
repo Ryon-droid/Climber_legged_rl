@@ -535,6 +535,20 @@ def build_aligned_urdf() -> None:
                     mesh.set("filename", fname)
     print(f"Rotated all {len(mesh_map)} visual/collision STL pairs into aligned chassis frame")
 
+    # Replace faceted wheel STL collisions with exact smooth cylinders (axis +Y via rpy="pi/2 0 0")
+    wheel_cyl_origins = {
+        "left_link_3": "0 -0.0178 0",
+        "right_link_3": "0 0.00815 0",
+    }
+    for wname, xyz_str in wheel_cyl_origins.items():
+        col_el = links[wname].find("collision")
+        if col_el is None:
+            col_el = ET.SubElement(links[wname], "collision")
+        col_el.clear()
+        ET.SubElement(col_el, "origin", {"xyz": xyz_str, "rpy": "1.57079632679 0 0"})
+        geom_el = ET.SubElement(col_el, "geometry")
+        ET.SubElement(geom_el, "cylinder", {"radius": "0.0558", "length": "0.064"})
+
     # 3. Compute calibrated, mirror-symmetric inertials in raw link frames, then rotate to aligned frame
     raw_inertials: dict[str, tuple[float, list[float], list[list[float]]]] = {}
 

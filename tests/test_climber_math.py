@@ -1,6 +1,7 @@
 """Pure-Python & optional torch/mujoco verification tests for climber_rl."""
 from __future__ import annotations
 
+import math
 import py_compile
 import struct
 import sys
@@ -55,6 +56,13 @@ class TestClimberProjectIntegrity(unittest.TestCase):
             self.assertIsNotNone(inertial)
             total_mass += float(inertial.find("mass").get("value"))
             for tag in ("visual", "collision"):
+                if tag == "collision" and link.get("name") in (
+                    "left_link_3",
+                    "right_link_3",
+                ):
+                    cyl_el = link.find("./collision/geometry/cylinder")
+                    self.assertIsNotNone(cyl_el)
+                    continue
                 mesh_el = link.find(f"./{tag}/geometry/mesh")
                 self.assertIsNotNone(mesh_el)
                 mesh_file = urdf_path.parent / mesh_el.get("filename")
@@ -183,6 +191,16 @@ class TestClimberProjectIntegrity(unittest.TestCase):
             self.assertLess(abs(com[0]), 1e-4)
             self.assertLess(abs(com[2]), 1e-4)
             self.assertLess(abs(com[1]), 0.015)
+
+            col = links[wname].find("collision")
+            col_rpy = [float(v) for v in col.find("origin").get("rpy").split()]
+            self.assertAlmostEqual(col_rpy[0], math.pi / 2.0, places=6)
+            self.assertAlmostEqual(col_rpy[1], 0.0, places=6)
+            self.assertAlmostEqual(col_rpy[2], 0.0, places=6)
+            cyl = col.find("./geometry/cylinder")
+            self.assertIsNotNone(cyl, f"{wname} must use smooth cylinder collision")
+            self.assertAlmostEqual(float(cyl.get("radius")), 0.0558, places=4)
+            self.assertAlmostEqual(float(cyl.get("length")), 0.064, places=4)
 
     def test_closed_mjcf_inertias_symmetric(self) -> None:
         xml_path = PROJECT_ROOT / "mujoco" / "assets" / "climber_closed.xml"

@@ -23,7 +23,7 @@ class ClimberCfg(LeggedRobotCfg):
         env_spacing = 3.0
         send_timeouts = True
         episode_length_s = 20
-        dof_vel_use_pos_diff = True
+        dof_vel_use_pos_diff = False
         fail_to_terminal_time_s = 1.0
 
     class terrain(LeggedRobotCfg.terrain):
@@ -49,7 +49,7 @@ class ClimberCfg(LeggedRobotCfg):
         heading_command = False
 
         class ranges(LeggedRobotCfg.commands.ranges):
-            lin_vel_x = [-1.5, 1.5]
+            lin_vel_x = [-1.2, 1.2]
             ang_vel_yaw = [-2.0, 2.0]
             height = [0.13, 0.22]
             heading = [-3.14, 3.14]
@@ -80,16 +80,16 @@ class ClimberCfg(LeggedRobotCfg):
     class control(LeggedRobotCfg.control):
         control_type = "P"
         pos_action_scale = 0.5
-        vel_action_scale = 15.0
+        vel_action_scale = 12.0
 
         # Real coaxial motor PD gains (8009P legs, 3508 wheels)
         leg_kp = 40.0
-        leg_kd = 1.5
-        wheel_kv = 0.3
+        leg_kd = 1.8
+        wheel_kv = 0.25
 
         # Base-class dict compatibility
         stiffness = {"link1": 40.0, "link2": 40.0, "link_3": 0.0}
-        damping = {"link1": 1.5, "link2": 1.5, "link_3": 0.3}
+        damping = {"link1": 1.8, "link2": 1.8, "link_3": 0.25}
 
         # 8009P rated 20 Nm with brief burst up to 40 Nm peak; 3508 wheel 4.9 Nm
         leg_rated_torque = 20.0
@@ -118,6 +118,7 @@ class ClimberCfg(LeggedRobotCfg):
         self_collisions = 1
         flip_visual_attachments = False
         collapse_fixed_joints = True
+        replace_cylinder_with_capsule = False
 
         dof_armature = {
             "link1": 0.004,
@@ -125,9 +126,9 @@ class ClimberCfg(LeggedRobotCfg):
             "link_3": 0.002,
         }
         dof_damping = {
-            "link1": 0.1,
-            "link2": 0.2,
-            "link_3": 0.05,
+            "link1": 0.05,
+            "link2": 0.1,
+            "link_3": 0.005,
         }
 
     class domain_rand(LeggedRobotCfg.domain_rand):
@@ -141,9 +142,9 @@ class ClimberCfg(LeggedRobotCfg):
         randomize_inertia_range = [0.9, 1.1]
         randomize_base_com = True
         rand_com_vec = [0.02, 0.02, 0.02]
-        push_robots = False
-        push_interval_s = 7
-        max_push_vel_xy = 1.5
+        push_robots = True
+        push_interval_s = 8
+        max_push_vel_xy = 0.6
         randomize_Kp = True
         randomize_Kp_range = [0.9, 1.1]
         randomize_Kd = True
@@ -159,35 +160,40 @@ class ClimberCfg(LeggedRobotCfg):
 
     class rewards(LeggedRobotCfg.rewards):
         class scales(LeggedRobotCfg.rewards.scales):
-            tracking_lin_vel = 1.0
+            tracking_lin_vel = 1.5
             tracking_lin_vel_enhance = 1.0
-            tracking_ang_vel = 1.0
-            tracking_ang_vel_enhance = 1.0
+            tracking_ang_vel = 1.2
+            tracking_ang_vel_enhance = 0.8
 
-            base_height = 1.0
-            nominal_state = -1.0
-            lin_vel_z = -1.0
-            ang_vel_xy = -0.20
-            orientation = -100.0
+            base_height = 1.5
+            nominal_state = -1.5
+            theta0_equ_0 = 0.3
+            lin_vel_z = -2.0
+            ang_vel_xy = -0.35
+            orientation = -40.0
 
-            dof_vel = -5e-5
-            dof_acc = -2.5e-7
+            no_fly = -1.5
+            stand_still = -1.8
+            feet_contact_forces = -0.005
+
+            dof_vel = -3e-4
+            dof_acc = -5e-7
             torques = -0.0001
             torque_limits = -0.05
-            action_rate = -0.01
-            action_smooth = -0.01
+            action_rate = -0.03
+            action_smooth = -0.03
 
             collision = -1.0
             dof_pos_limits = -1.0
 
         only_positive_rewards = False
-        clip_single_reward = 1.0
+        clip_single_reward = 3.0
         tracking_sigma = 0.25
         soft_dof_pos_limit = 0.95
         soft_dof_vel_limit = 1.0
         soft_torque_limit = 1.0
         base_height_target = 0.155
-        max_contact_force = 100.0
+        max_contact_force = 150.0
 
     class normalization(LeggedRobotCfg.normalization):
         class obs_scales(LeggedRobotCfg.normalization.obs_scales):
@@ -207,11 +213,11 @@ class ClimberCfg(LeggedRobotCfg):
         noise_level = 1.0
 
         class noise_scales(LeggedRobotCfg.noise.noise_scales):
-            dof_pos = 0.02
-            dof_vel = 1.5
+            dof_pos = 0.01
+            dof_vel = 0.3
             lin_vel = 0.1
-            ang_vel = 0.2
-            gravity = 0.05
+            ang_vel = 0.08
+            gravity = 0.03
             height_measurements = 0.1
 
     class sim(LeggedRobotCfg.sim):
@@ -239,7 +245,7 @@ class ClimberCfgPPO(LeggedRobotCfgPPO):
         value_loss_coef = 1.0
         use_clipped_value_loss = True
         clip_param = 0.2
-        entropy_coef = 0.01
+        entropy_coef = 0.004
         num_learning_epochs = 5
         num_mini_batches = 4
         learning_rate = 1.0e-3
@@ -254,7 +260,7 @@ class ClimberCfgPPO(LeggedRobotCfgPPO):
         policy_class_name = "ActorCriticSequence"
         algorithm_class_name = "PPO"
         num_steps_per_env = 48
-        max_iterations = 10000
+        max_iterations = 6000
         save_interval = 100
         experiment_name = "climber"
         run_name = ""

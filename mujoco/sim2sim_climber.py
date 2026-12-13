@@ -9,6 +9,7 @@ Because Route A trains the policy directly in real coaxial motor space
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import math
 import sys
 import time
@@ -20,17 +21,30 @@ import mujoco
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
-from wheel_legged_gym.envs.climber.climber_physics import (  # noqa: E402
-    MUJOCO_CLOSED_ACTUATOR_MAP,
-    MUJOCO_CLOSED_JOINT_NAMES,
-    MUJOCO_CLOSED_JOINT_SIGNS,
-    NOMINAL_MOTOR_ANGLES,
-    R_CAD_FROM_CHASSIS,
-    ThermalPeakTorqueLimiterScalar,
-)
+
+def _load_climber_physics():
+    mod_path = (
+        PROJECT_ROOT
+        / "wheel_legged_gym"
+        / "envs"
+        / "climber"
+        / "climber_physics.py"
+    )
+    spec = importlib.util.spec_from_file_location("climber_physics_standalone", mod_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+_cp = _load_climber_physics()
+MUJOCO_CLOSED_ACTUATOR_MAP = _cp.MUJOCO_CLOSED_ACTUATOR_MAP
+MUJOCO_CLOSED_JOINT_NAMES = _cp.MUJOCO_CLOSED_JOINT_NAMES
+MUJOCO_CLOSED_JOINT_SIGNS = _cp.MUJOCO_CLOSED_JOINT_SIGNS
+NOMINAL_MOTOR_ANGLES = _cp.NOMINAL_MOTOR_ANGLES
+R_CAD_FROM_CHASSIS = _cp.R_CAD_FROM_CHASSIS
+ThermalPeakTorqueLimiterScalar = _cp.ThermalPeakTorqueLimiterScalar
 
 DEFAULT_XML_PATH = PROJECT_ROOT / "mujoco" / "assets" / "climber_closed.xml"
 
@@ -45,13 +59,13 @@ OBS_SCALE_DOF_VEL = 0.05
 CMD_SCALES = np.array([2.0, 0.25, 5.0], dtype=np.float32)
 
 POS_ACTION_SCALE = 0.5
-VEL_ACTION_SCALE = 15.0
+VEL_ACTION_SCALE = 12.0
 CLIP_OBS = 100.0
 CLIP_ACTIONS = 100.0
 
 LEG_KP = 40.0
-LEG_KD = 1.5
-WHEEL_KV = 0.3
+LEG_KD = 1.8
+WHEEL_KV = 0.25
 WHEEL_TORQUE_LIMIT = 4.9
 WHEEL_SPEED_LIMIT = 45.0
 
@@ -69,8 +83,8 @@ class CommandState:
     torque_enabled: bool = True
     turn_left: bool = False
     turn_right: bool = False
-    max_vx: float = 1.2
-    max_yaw: float = 1.5
+    max_vx: float = 2.0
+    max_yaw: float = 2.0
     height_step: float = 0.01
     _listener: object = field(default=None, init=False, repr=False)
 

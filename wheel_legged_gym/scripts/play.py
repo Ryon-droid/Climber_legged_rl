@@ -28,8 +28,8 @@ running = True
 turn_left_pressed = False
 turn_right_pressed = False
 
-LIN_VEL_CMD = 1.2
-YAW_STEP = 1.5
+LIN_VEL_CMD = 2.0
+YAW_STEP = 2.0
 HEIGHT_STEP = 0.01
 
 # Initial viewer camera. Applied once after the environments are created.

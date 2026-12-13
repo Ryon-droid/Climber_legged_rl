@@ -7,6 +7,11 @@ import json
 import os
 from pathlib import Path
 
+try:
+    import isaacgym  # noqa: F401 - must precede torch when Isaac Gym is installed
+except ImportError:
+    pass
+
 import torch
 import torch.nn as nn
 
@@ -64,10 +69,10 @@ def build_interface_metadata(onnx_path: str) -> dict:
         "control": {
             "policy_hz": 100,
             "pos_action_scale_rad": 0.5,
-            "vel_action_scale_rad_s": 15.0,
+            "vel_action_scale_rad_s": 12.0,
             "leg_kp": 40.0,
-            "leg_kd": 1.5,
-            "wheel_kv": 0.3,
+            "leg_kd": 1.8,
+            "wheel_kv": 0.25,
             "leg_rated_torque_nm": 20.0,
             "leg_peak_torque_nm": 40.0,
             "leg_peak_window_s": 0.6,

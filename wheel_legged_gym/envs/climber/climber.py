@@ -1,9 +1,9 @@
 """Climber Isaac Gym environment using Fudan ActorCriticSequence and Route A virtual work."""
 from __future__ import annotations
 
-import torch
-from isaacgym import gymtorch
+from isaacgym import gymapi, gymtorch
 from isaacgym.torch_utils import quat_rotate_inverse, torch_rand_float
+import torch
 
 from wheel_legged_gym import WHEEL_LEGGED_GYM_ROOT_DIR
 from wheel_legged_gym.envs.base.legged_robot import LeggedRobot
@@ -67,6 +67,9 @@ class ClimberRobot(LeggedRobot):
         damping_map = getattr(self.cfg.asset, "dof_damping", {})
         for i in range(len(props)):
             name = self.dof_names[i]
+            props["driveMode"][i] = gymapi.DOF_MODE_EFFORT
+            props["stiffness"][i] = 0.0
+            props["friction"][i] = 0.0
             props["armature"][i] = 0.0
             for key, val in armature_map.items():
                 if key in name:
@@ -440,6 +443,26 @@ class ClimberRobot(LeggedRobot):
             len(env_ids_int32),
         )
 
+    def _resample_commands(self, env_ids):
+        if len(env_ids) == 0:
+            return
+        super()._resample_commands(env_ids)
+        u = torch.rand(len(env_ids), device=self.device)
+        # 20% exact standstill (random height), 15% pure straight, 15% pure spin, 50% combined
+        stand_ids = env_ids[u < 0.20]
+        straight_ids = env_ids[(u >= 0.20) & (u < 0.35)]
+        spin_ids = env_ids[(u >= 0.35) & (u < 0.50)]
+        if len(stand_ids) > 0:
+            self.commands[stand_ids, 0] = 0.0
+            self.commands[stand_ids, 1] = 0.0
+        if len(straight_ids) > 0:
+            self.commands[straight_ids, 1] = 0.0
+        if len(spin_ids) > 0:
+            self.commands[spin_ids, 0] = 0.0
+        # Deadband tiny near-zero commands to exact zero
+        self.commands[env_ids, 0] *= (torch.abs(self.commands[env_ids, 0]) >= 0.05).float()
+        self.commands[env_ids, 1] *= (torch.abs(self.commands[env_ids, 1]) >= 0.05).float()
+
     def reset_idx(self, env_ids):
         if len(env_ids) == 0:
             return
@@ -588,11 +611,37 @@ class ClimberRobot(LeggedRobot):
         return torch.sum(out_of_limits, dim=1)
 
     def _reward_action_smooth(self):
-        return torch.sum(
-            torch.square(
-                self.actions[:, [0, 1, 3, 4]]
-                - 2.0 * self.last_actions[:, [0, 1, 3, 4], 0]
-                + self.last_actions[:, [0, 1, 3, 4], 1]
-            ),
-            dim=1,
+        diff2 = (
+            self.actions
+            - 2.0 * self.last_actions[:, :, 0]
+            + self.last_actions[:, :, 1]
         )
+        leg_term = torch.sum(torch.square(diff2[:, [0, 1, 3, 4]]), dim=1)
+        wheel_term = 0.5 * torch.sum(torch.square(diff2[:, [2, 5]]), dim=1)
+        return leg_term + wheel_term
+
+    def _reward_no_fly(self):
+        # Penalize wheels losing ground contact (prevents hopping on flat ground)
+        contact = self.contact_forces[:, self.feet_indices, 2] > 1.0
+        return (~contact).float().sum(dim=1)
+
+    def _reward_stand_still(self):
+        # Strongly damp base rocking, wheel oscillation, and action chatter at zero velocity command
+        still_mask = (
+            (torch.abs(self.commands[:, 0]) < 0.05)
+            & (torch.abs(self.commands[:, 1]) < 0.05)
+        ).float()
+        base_vel_err = (
+            2.0 * torch.square(self.base_lin_vel[:, 0])
+            + torch.square(self.base_lin_vel[:, 1])
+            + 2.0 * torch.square(self.base_lin_vel[:, 2])
+            + 1.5 * torch.sum(torch.square(self.base_ang_vel), dim=1)
+        )
+        joint_vel_err = (
+            0.2 * torch.sum(torch.square(self.motor_vel[:, [0, 1, 3, 4]]), dim=1)
+            + 0.15 * torch.sum(torch.square(self.motor_vel[:, [2, 5]]), dim=1)
+        )
+        action_jitter = 2.0 * torch.sum(
+            torch.square(self.actions - self.last_actions[:, :, 0]), dim=1
+        )
+        return (base_vel_err + joint_vel_err + action_jitter) * still_mask
