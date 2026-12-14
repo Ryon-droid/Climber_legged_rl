@@ -175,9 +175,9 @@ class OnPolicyRunner:
             if it % self.save_interval == 0:
                 self.save(os.path.join(self.log_dir, "model_{}.pt".format(it)))
             ep_infos.clear()
-        self.current_learning_iteration = num_learning_iterations
+        self.current_learning_iteration = tot_iter
         self.save(
-            os.path.join(self.log_dir, "model_{}.pt".format(num_learning_iterations))
+            os.path.join(self.log_dir, "model_{}.pt".format(tot_iter))
         )
 
     def log(self, locs, width=80, pad=35):

@@ -27,21 +27,25 @@ class ClimberCfg(LeggedRobotCfg):
         fail_to_terminal_time_s = 1.0
 
     class terrain(LeggedRobotCfg.terrain):
-        # Stage 1: flat plane; switch to "trimesh" for Stage 2 rough/stairs curriculum.
-        mesh_type = "plane"
+        # Stage 2: trimesh multi-terrain curriculum (flat, slopes, rough, stairs, discrete).
+        mesh_type = "trimesh"
         curriculum = True
         static_friction = 0.8
         dynamic_friction = 0.8
         restitution = 0.0
         measure_heights = True
-        max_init_terrain_level = 5
+        max_init_terrain_level = 3
         num_rows = 10
         num_cols = 20
         terrain_proportions = [0.2, 0.2, 0.2, 0.1, 0.2, 0.1]
+        max_slope = 0.40
+        rough_height_range = (0.015, 0.050)
+        stair_height_range = (0.020, 0.090)
+        discrete_height_range = (0.020, 0.080)
 
     class commands(LeggedRobotCfg.commands):
         curriculum = True
-        basic_max_curriculum = 2.0
+        basic_max_curriculum = 2.2
         advanced_max_curriculum = 1.2
         curriculum_threshold = 0.7
         num_commands = 3
@@ -49,7 +53,7 @@ class ClimberCfg(LeggedRobotCfg):
         heading_command = False
 
         class ranges(LeggedRobotCfg.commands.ranges):
-            lin_vel_x = [-1.2, 1.2]
+            lin_vel_x = [-1.5, 1.5]
             ang_vel_yaw = [-2.0, 2.0]
             height = [0.13, 0.22]
             heading = [-3.14, 3.14]
@@ -103,6 +107,9 @@ class ClimberCfg(LeggedRobotCfg):
         wheel_speed_limit = 45.0
 
         spring_force_N = 450.0
+        # Aligned URDF already matches closed-chain qfrc_bias within ~0.002 Nm (hip) / 0.12 Nm (knee);
+        # enabling proxy_gravity_comp adds a phantom -3.31 Nm/leg bias causing ~-0.31 m/s Sim2Sim drift.
+        use_gravity_comp = False
         decimation = 2  # 200 Hz sim (dt=0.005) -> 100 Hz policy
 
     class asset(LeggedRobotCfg.asset):
@@ -133,18 +140,18 @@ class ClimberCfg(LeggedRobotCfg):
 
     class domain_rand(LeggedRobotCfg.domain_rand):
         randomize_friction = True
-        friction_range = [0.6, 1.4]
+        friction_range = [0.35, 1.4]
         randomize_restitution = True
         restitution_range = [0.0, 0.4]
         randomize_base_mass = True
-        added_mass_range = [-1.0, 2.0]
+        added_mass_range = [-1.0, 2.5]
         randomize_inertia = True
         randomize_inertia_range = [0.9, 1.1]
         randomize_base_com = True
-        rand_com_vec = [0.02, 0.02, 0.02]
+        rand_com_vec = [0.04, 0.02, 0.02]
         push_robots = True
-        push_interval_s = 8
-        max_push_vel_xy = 0.6
+        push_interval_s = 7
+        max_push_vel_xy = 1.2
         randomize_Kp = True
         randomize_Kp_range = [0.9, 1.1]
         randomize_Kd = True
@@ -155,8 +162,10 @@ class ClimberCfg(LeggedRobotCfg):
         randomize_default_dof_pos_range = [-0.03, 0.03]
         randomize_gas_spring = True
         gas_spring_range = [0.9, 1.1]
-        randomize_action_delay = False
-        delay_ms_range = [0, 10]
+        randomize_action_delay = True
+        delay_ms_range = [0, 15]
+        randomize_wheel_damping = True
+        wheel_damping_range = [0.005, 0.05]
 
     class rewards(LeggedRobotCfg.rewards):
         class scales(LeggedRobotCfg.rewards.scales):
@@ -166,14 +175,15 @@ class ClimberCfg(LeggedRobotCfg):
             tracking_ang_vel_enhance = 0.8
 
             base_height = 1.5
-            nominal_state = -1.5
+            nominal_state = -0.8
             theta0_equ_0 = 0.3
             lin_vel_z = -2.0
             ang_vel_xy = -0.35
-            orientation = -40.0
+            orientation = -30.0
 
-            no_fly = -1.5
+            no_fly = -0.6
             stand_still = -1.8
+            stumble = -0.2
             feet_contact_forces = -0.005
 
             dof_vel = -3e-4

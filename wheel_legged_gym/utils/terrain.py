@@ -124,10 +124,14 @@ class Terrain:
             vertical_scale=self.cfg.vertical_scale,
             horizontal_scale=self.cfg.horizontal_scale,
         )
-        slope = difficulty * 0.5
-        random_height = 0.05 + difficulty * 0.05
-        step_height = 0.05 + 0.18 * difficulty
-        discrete_obstacles_height = 0.05 + difficulty * 0.1
+        max_slope = getattr(self.cfg, "max_slope", 0.40)
+        rough_min, rough_max = getattr(self.cfg, "rough_height_range", (0.015, 0.050))
+        stair_min, stair_max = getattr(self.cfg, "stair_height_range", (0.020, 0.090))
+        disc_min, disc_max = getattr(self.cfg, "discrete_height_range", (0.020, 0.080))
+        slope = difficulty * max_slope
+        random_height = rough_min + difficulty * (rough_max - rough_min)
+        step_height = stair_min + difficulty * (stair_max - stair_min)
+        discrete_obstacles_height = disc_min + difficulty * (disc_max - disc_min)
         stepping_stones_size = 1.5 * (1.05 - difficulty)
         stone_distance = 0.05 if difficulty == 0 else 0.1
         gap_size = 1.0 * difficulty

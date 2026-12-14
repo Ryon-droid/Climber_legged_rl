@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from isaacgym import gymapi, gymtorch
 from isaacgym.torch_utils import quat_rotate_inverse, torch_rand_float
+import numpy as np
 import torch
 
 from wheel_legged_gym import WHEEL_LEGGED_GYM_ROOT_DIR
@@ -79,6 +80,11 @@ class ClimberRobot(LeggedRobot):
                 if key in name:
                     props["damping"][i] = val
                     break
+            if "link_3" in name and getattr(
+                self.cfg.domain_rand, "randomize_wheel_damping", False
+            ):
+                wmin, wmax = self.cfg.domain_rand.wheel_damping_range
+                props["damping"][i] = float(np.random.uniform(wmin, wmax))
         return props
 
     def _get_noise_scale_vec(self, cfg):
@@ -101,6 +107,23 @@ class ClimberRobot(LeggedRobot):
 
     def _init_buffers(self):
         super()._init_buffers()
+
+        # Ensure action_fifo holds delay_max + 1 slots so index == delay_max is valid
+        delay_max = int(
+            torch.ceil(
+                torch.tensor(
+                    self.cfg.domain_rand.delay_ms_range[1] / 1000.0 / self.sim_params.dt
+                )
+            ).item()
+        )
+        self.action_fifo = torch.zeros(
+            (self.num_envs, delay_max + 1, self.cfg.env.num_actions),
+            dtype=torch.float,
+            device=self.device,
+            requires_grad=False,
+        )
+        if self.cfg.domain_rand.randomize_action_delay:
+            self.action_delay_idx = torch.clamp(self.action_delay_idx, 0, delay_max)
 
         # Resolve PhysX DOF indices dynamically by name (never assume 0..5).
         name_to_idx = {name: i for i, name in enumerate(self.dof_names)}
@@ -324,12 +347,15 @@ class ClimberRobot(LeggedRobot):
         slope = self.closure_map.dq2_ddiff(diff)
         tau_spring = self.closure_map.spring_torque(q2, self.spring_force_n)
 
-        # Compute base projected gravity at current orientation for gravity comp
-        self.gym.refresh_actor_root_state_tensor(self.sim)
-        base_quat = self.root_states[:, 3:7]
-        proj_g = quat_rotate_inverse(base_quat, self.gravity_vec)
-        g_cad = self.gravity_comp.chassis_gravity_to_cad(proj_g)
-        comp_hip, comp_knee = self.gravity_comp.evaluate(q1, q2, g_cad)
+        if getattr(self.cfg.control, "use_gravity_comp", False):
+            self.gym.refresh_actor_root_state_tensor(self.sim)
+            base_quat = self.root_states[:, 3:7]
+            proj_g = quat_rotate_inverse(base_quat, self.gravity_vec)
+            g_cad = self.gravity_comp.chassis_gravity_to_cad(proj_g)
+            comp_hip, comp_knee = self.gravity_comp.evaluate(q1, q2, g_cad)
+        else:
+            comp_hip = 0.0
+            comp_knee = 0.0
 
         q_hip = tau1 + tau4 + comp_hip
         q_knee = tau_spring - tau4 / slope + comp_knee
@@ -448,10 +474,10 @@ class ClimberRobot(LeggedRobot):
             return
         super()._resample_commands(env_ids)
         u = torch.rand(len(env_ids), device=self.device)
-        # 20% exact standstill (random height), 15% pure straight, 15% pure spin, 50% combined
-        stand_ids = env_ids[u < 0.20]
-        straight_ids = env_ids[(u >= 0.20) & (u < 0.35)]
-        spin_ids = env_ids[(u >= 0.35) & (u < 0.50)]
+        # 15% exact standstill (random height), 15% pure straight, 15% pure spin, 55% combined
+        stand_ids = env_ids[u < 0.15]
+        straight_ids = env_ids[(u >= 0.15) & (u < 0.30)]
+        spin_ids = env_ids[(u >= 0.30) & (u < 0.45)]
         if len(stand_ids) > 0:
             self.commands[stand_ids, 0] = 0.0
             self.commands[stand_ids, 1] = 0.0
