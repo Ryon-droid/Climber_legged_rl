@@ -32,6 +32,7 @@
 | [include/climber_controller.hpp](include/climber_controller.hpp) / [src/climber_controller.cpp](src/climber_controller.cpp) | 500Hz/100Hz 主控制器（模式切换清理、故障锁存、斜率限幅、CAN 通道映射） |
 | [stm32_example/chassis_task_example.cpp](stm32_example/chassis_task_example.cpp) | FreeRTOS / 裸机 TIM 中断调用模板与 8009P/3508 转换说明 |
 | [stm32_example/stm32_dcache_utils.hpp](stm32_example/stm32_dcache_utils.hpp) | Cortex-M7/H7 DMA D-Cache `Clean` / `Invalidate` 工具 |
+| [TODO_MODULES.md](TODO_MODULES.md) | 距离完整可烧录实车固件仍需补充的模块清单与 M1~M4 联调里程碑 |
 
 ### 后续接入小陀螺 / 跳跃 / 上台阶模型步骤
 1. 在 CubeMX X-CUBE-AI 中新增导入 `spin.onnx` / `jump.onnx` / `upstairs.onnx`，网络命名分别设为 `spin`、`jump`、`upstairs`。
