@@ -1,0 +1,2 @@
+#pragma once
+#define AI_JUMP_DATA_ACTIVATION_1_SIZE 1024U

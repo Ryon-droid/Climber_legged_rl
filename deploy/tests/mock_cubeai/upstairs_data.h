@@ -1,0 +1,2 @@
+#pragma once
+#define AI_UPSTAIRS_DATA_ACTIVATION_1_SIZE 1024U

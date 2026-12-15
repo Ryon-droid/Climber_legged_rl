@@ -1,0 +1,2 @@
+#pragma once
+#define AI_STABLE_DATA_ACTIVATION_1_SIZE 1024U
